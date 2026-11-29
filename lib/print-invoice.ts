@@ -67,6 +67,15 @@ function invoiceHtml(order: OrderListItem, storeName: string): string {
   const discount = Number(order.discount) > 0
     ? `<div><span>Discount</span><span>-${esc(formatAmount(order.discount))}</span></div>`
     : "";
+  // An advance payment collected at order time (see New Order's Advance
+  // Payment field) isn't a discount — it still counts toward the total,
+  // just already paid. Showing the full total here would have whoever
+  // collects on delivery (courier or staff) ask for it all over again.
+  const amountPaid = order.amountPaid ?? 0;
+  const advance = amountPaid > 0
+    ? `<div><span>Advance Paid</span><span>-${esc(formatAmount(amountPaid))}</span></div>`
+    : "";
+  const dueLabel = amountPaid > 0 ? "Total Due" : "Total";
   return `
     <section class="invoice">
       <div class="top">
@@ -102,7 +111,8 @@ function invoiceHtml(order: OrderListItem, storeName: string): string {
           <div><span>Sub Total</span><span>${esc(formatAmount(order.subtotal))}</span></div>
           ${discount}
           <div><span>Delivery Charge</span><span>${esc(formatAmount(order.shippingFee))}</span></div>
-          <div class="grand"><span>Total</span><span>${esc(formatAmount(order.total))}</span></div>
+          ${advance}
+          <div class="grand"><span>${dueLabel}</span><span>${esc(formatAmount(Number(order.total) - amountPaid))}</span></div>
         </div>
       </div>
       <div class="thanks">Thank you for your purchase</div>
@@ -134,6 +144,14 @@ function groupedHtml(orders: OrderListItem[], storeName: string): string {
     )
     .join("");
   const discountTotal = sum((o) => o.discount);
+  // Same reasoning as the single-order invoice: an advance already paid on
+  // any of these orders still counts toward the total, just already
+  // collected, so it comes off what's shown as due here.
+  const amountPaidTotal = sum((o) => o.amountPaid ?? 0);
+  const advanceTotal = amountPaidTotal > 0
+    ? `<div><span>Advance Paid</span><span>-${esc(formatAmount(amountPaidTotal))}</span></div>`
+    : "";
+  const dueTotalLabel = amountPaidTotal > 0 ? "Total Due" : "Total";
   return `
     <section class="invoice">
       <div class="head">
@@ -154,7 +172,8 @@ function groupedHtml(orders: OrderListItem[], storeName: string): string {
         <div><span>Sub Total</span><span>${esc(formatAmount(sum((o) => o.subtotal)))}</span></div>
         ${discountTotal > 0 ? `<div><span>Discount</span><span>-${esc(formatAmount(discountTotal))}</span></div>` : ""}
         <div><span>Delivery Charge</span><span>${esc(formatAmount(sum((o) => o.shippingFee)))}</span></div>
-        <div class="grand"><span>Total</span><span>${esc(formatAmount(sum((o) => o.total)))}</span></div>
+        ${advanceTotal}
+        <div class="grand"><span>${dueTotalLabel}</span><span>${esc(formatAmount(sum((o) => o.total) - amountPaidTotal))}</span></div>
       </div>
     </section>`;
 }

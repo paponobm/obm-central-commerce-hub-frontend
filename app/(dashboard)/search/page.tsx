@@ -107,6 +107,7 @@ function leadToRow(lead: LeadResult, channels: { id: string; name: string }[] | 
   return {
     id: `lead-${lead.id}`,
     isLead: true,
+    amountPaid: 0,
     orderNumber: "Not ordered",
     channelId: lead.channelId,
     channel: channels?.find((c) => c.id === lead.channelId) ? { id: lead.channelId, name: channels.find((c) => c.id === lead.channelId)!.name, slug: "" } : null,

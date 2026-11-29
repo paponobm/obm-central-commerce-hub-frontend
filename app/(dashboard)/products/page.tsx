@@ -6,7 +6,7 @@ import { api, ApiError } from "@/lib/api-client";
 import { useChannelScope } from "@/lib/channel-scope-context";
 import { getStoredProductsPageSize, setStoredProductsPageSize } from "@/lib/products-list-prefs";
 import type { Category, Product } from "@/lib/types";
-import { money } from "@/lib/format";
+import { money, formatDateTime } from "@/lib/format";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,28 @@ function TrashIcon({ className }: { className?: string }) {
       <path d="M14 11v6" />
     </svg>
   );
+}
+
+// Channel-scoped view's stand-in for Edit (which routes to the full
+// product editor — a central-admin-only action there) — opens the same
+// create/update/stock history this product's Activity tab is meant to
+// show (see products.controller.ts's :id/activity).
+function HistoryIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M12 7v5l4 2" />
+    </svg>
+  );
+}
+
+interface ProductActivityEntry {
+  id: string;
+  actorName: string;
+  actorRole: string | null;
+  message: string;
+  createdAt: string;
 }
 
 const SUMMARY_DOT_CLASSES = {
@@ -132,6 +154,9 @@ export default function ProductsPage() {
   const [reorderError, setReorderError] = useState<string | null>(null);
   const [zoomedImage, setZoomedImage] = useState<{ url: string; name: string } | null>(null);
   const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+  const [activityProduct, setActivityProduct] = useState<Product | null>(null);
+  const [activityItems, setActivityItems] = useState<ProductActivityEntry[] | null>(null);
+  const [activityError, setActivityError] = useState<string | null>(null);
   // Which image the preview's big hero slot is currently showing — starts
   // at the thumbnail (or the first gallery image if there's no thumbnail),
   // then switches to whichever thumbnail strip image was clicked.
@@ -180,6 +205,24 @@ export default function ProductsPage() {
   useEffect(() => {
     setPage(1);
   }, [search, categoryFilter, activeChannelId, statusFilter, pageSize]);
+
+  useEffect(() => {
+    if (!activityProduct) return;
+    let cancelled = false;
+    setActivityItems(null);
+    setActivityError(null);
+    api
+      .get<{ items: ProductActivityEntry[]; total: number }>(`/admin/products/${activityProduct.id}/activity?pageSize=50`)
+      .then((data) => {
+        if (!cancelled) setActivityItems(data.items);
+      })
+      .catch((err) => {
+        if (!cancelled) setActivityError(err instanceof ApiError ? err.message : "Failed to load activity log");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activityProduct]);
 
   async function handleDelete(product: Product) {
     if (!confirm(`Delete "${product.name}"? This can't be undone.`)) return;
@@ -498,26 +541,38 @@ export default function ProductsPage() {
                             <EyeIcon className="h-4 w-4" />
                           </button>
                         )}
-                        <button
-                          type="button"
-                          title="Edit"
-                          aria-label={`Edit ${p.name}`}
-                          onClick={() => router.push(`/products/${p.id}`)}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/15 text-foreground/50 hover:bg-black/5 hover:text-foreground"
-                        >
-                          <PencilIcon className="h-4 w-4" />
-                        </button>
-                        {!activeChannelId && (
+                        {activeChannelId ? (
                           <button
                             type="button"
-                            title="Delete"
-                            aria-label={`Delete ${p.name}`}
-                            disabled={deletingId === p.id}
-                            onClick={() => handleDelete(p)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/15 text-status-cancelled hover:bg-status-cancelled/10 disabled:opacity-50"
+                            title="Activity Log"
+                            aria-label={`Activity log for ${p.name}`}
+                            onClick={() => setActivityProduct(p)}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/15 text-foreground/50 hover:bg-black/5 hover:text-foreground"
                           >
-                            <TrashIcon className="h-4 w-4" />
+                            <HistoryIcon className="h-4 w-4" />
                           </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              title="Edit"
+                              aria-label={`Edit ${p.name}`}
+                              onClick={() => router.push(`/products/${p.id}`)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/15 text-foreground/50 hover:bg-black/5 hover:text-foreground"
+                            >
+                              <PencilIcon className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete"
+                              aria-label={`Delete ${p.name}`}
+                              disabled={deletingId === p.id}
+                              onClick={() => handleDelete(p)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/15 text-status-cancelled hover:bg-status-cancelled/10 disabled:opacity-50"
+                            >
+                              <TrashIcon className="h-4 w-4" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -810,6 +865,39 @@ export default function ProductsPage() {
               Edit Product
             </Button>
           </div>
+        </Modal>
+      )}
+
+      {activityProduct && (
+        <Modal open onClose={() => setActivityProduct(null)} title={`Activity Log — ${activityProduct.name}`} size="lg">
+          {activityError ? (
+            <p className="text-sm text-status-cancelled">{activityError}</p>
+          ) : !activityItems ? (
+            <LoadingLine />
+          ) : activityItems.length === 0 ? (
+            <p className="text-sm text-foreground/50">No activity yet.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {activityItems.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex items-center justify-between gap-4 rounded-lg border-l-4 border-primary bg-black/[0.02] py-2.5 pl-3 pr-4"
+                >
+                  <div className="min-w-0 text-sm font-medium text-foreground">{entry.message}</div>
+                  <div className="flex shrink-0 items-center gap-6 text-right text-xs">
+                    <div>
+                      <div className="text-foreground/40">At</div>
+                      <div className="text-foreground/70">{formatDateTime(entry.createdAt)}</div>
+                    </div>
+                    <div>
+                      <div className="text-foreground/40">User</div>
+                      <div className="text-foreground/70">{entry.actorName}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </Modal>
       )}
 

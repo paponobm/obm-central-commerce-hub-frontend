@@ -52,7 +52,10 @@ export function OrdersBySourceReport({ channelId }: { channelId: string }) {
   const { segments, totalCount, totalAmount } = useMemo(() => {
     if (!orders) return { segments: [], totalCount: 0, totalAmount: 0 };
     const cutoff = dateRangeCutoff(range);
-    const inRange = cutoff ? orders.filter((o) => new Date(o.createdAt) >= cutoff) : orders;
+    // A cancelled order never happened as far as this breakdown is
+    // concerned — same rule the Total Orders/Order Counts cards use.
+    const notCancelled = orders.filter((o) => o.status !== "CANCELLED");
+    const inRange = cutoff ? notCancelled.filter((o) => new Date(o.createdAt) >= cutoff) : notCancelled;
     const bySource = new Map<string, { count: number; total: number }>();
     for (const o of inRange) {
       const entry = bySource.get(o.source) ?? { count: 0, total: 0 };

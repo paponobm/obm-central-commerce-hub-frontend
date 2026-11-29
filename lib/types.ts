@@ -506,6 +506,10 @@ interface OrderBase {
 // GET /admin/orders — customer/channel are select-limited subsets, not the
 // full shapes findOne() returns.
 export interface OrderListItem extends OrderBase {
+  // Sum of this order's non-refunded payments (e.g. an advance paid at
+  // order-creation time) — what's actually still owed is `total` minus
+  // this, not `total` alone.
+  amountPaid: number;
   invoicePrinted: boolean;
   webApproved: boolean;
   // Notes added from Order actions, oldest first.

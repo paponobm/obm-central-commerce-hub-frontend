@@ -413,6 +413,13 @@ export default function EditOrderPage() {
     0,
     netSubtotal - realWebsiteDiscount - (Number(discount) || 0) + (Number(shippingFee) || 0),
   );
+  // What's actually still owed — orderTotal is the order's full value, an
+  // advance payment above is a partial payment against it, not a discount.
+  // Same fix as the Order List's Total column and the printed invoice.
+  const paidSoFar = payments
+    .filter((p) => p.status !== "REFUNDED")
+    .reduce((sum, p) => sum + Number(p.amount), 0);
+  const amountDue = Math.max(0, orderTotal - paidSoFar);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -1014,7 +1021,7 @@ export default function EditOrderPage() {
               <div>
                 <Label className="text-status-cancelled">Total</Label>
                 <div className="rounded-lg border border-status-cancelled/30 bg-status-cancelled/5 px-3 py-2 text-sm font-semibold text-status-cancelled">
-                  {formatAmount(orderTotal)}
+                  {formatAmount(amountDue)}
                 </div>
               </div>
             </div>
@@ -1095,7 +1102,7 @@ export default function EditOrderPage() {
             )}
 
             <Button type="submit" disabled={submitting} className="mt-4 w-full">
-              {submitting ? "Saving…" : `Save Changes (${formatAmount(orderTotal)}৳)`}
+              {submitting ? "Saving…" : `Save Changes (${formatAmount(amountDue)}৳)`}
             </Button>
           </Card>
         </div>
@@ -1175,7 +1182,7 @@ export default function EditOrderPage() {
             >
               <span className="text-sm font-medium opacity-80">Total</span>
               <span className="flex items-center gap-2 text-base font-semibold">
-                {formatAmount(orderTotal)}৳
+                {formatAmount(amountDue)}৳
                 <span aria-hidden="true">▲</span>
               </span>
             </button>

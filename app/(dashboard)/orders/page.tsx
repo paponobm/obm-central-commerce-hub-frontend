@@ -432,6 +432,13 @@ export default function OrdersPage() {
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
+  // Order Details' own breakdown showed the full order total even once an
+  // advance had been recorded against it — same fix as the Order List's
+  // Total column and the printed invoice.
+  const detailsPaidSoFar = (detailsData?.payments ?? [])
+    .filter((p) => p.status !== "REFUNDED")
+    .reduce((sum, p) => sum + Number(p.amount), 0);
+
   const channels = scopedChannels ?? [];
 
   // When a specific store is selected globally (via the topbar Store
@@ -2019,7 +2026,7 @@ export default function OrdersPage() {
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-4 text-right font-medium text-foreground">
-                        {formatAmount(o.total)}
+                        {formatAmount(Number(o.total) - o.amountPaid)}
                       </td>
                       <td className="px-4 py-4 text-center">
                         {o.shipment?.externalConsignmentId ? (
@@ -2302,12 +2309,22 @@ export default function OrdersPage() {
                           </td>
                           <td className="pt-1 text-right text-foreground">{formatAmount(detailsData.shippingFee)}</td>
                         </tr>
+                        {detailsPaidSoFar > 0 && (
+                          <tr>
+                            <td colSpan={3} className="pt-1 text-right text-foreground/50">
+                              Advance Payment
+                            </td>
+                            <td className="pt-1 text-right text-foreground">
+                              -{formatAmount(detailsPaidSoFar)}
+                            </td>
+                          </tr>
+                        )}
                         <tr>
                           <td colSpan={3} className="pt-1 text-right font-semibold text-foreground">
                             Total
                           </td>
                           <td className="pt-1 text-right font-semibold text-foreground">
-                            {formatAmount(detailsData.total)}
+                            {formatAmount(Math.max(0, Number(detailsData.total) - detailsPaidSoFar))}
                           </td>
                         </tr>
                       </tfoot>

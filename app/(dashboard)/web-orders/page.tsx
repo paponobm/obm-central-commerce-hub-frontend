@@ -100,6 +100,7 @@ function leadToRow(lead: CheckoutLead): WebRow {
   return {
     id: `lead-${lead.id}`,
     isLead: true,
+    amountPaid: 0,
     orderNumber: "Not ordered",
     channelId: lead.channelId,
     channel: null,

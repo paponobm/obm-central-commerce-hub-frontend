@@ -187,7 +187,7 @@ export default function NewOrderPage() {
   const [discount, setDiscount] = useState("");
   const [advanceAmount, setAdvanceAmount] = useState("");
   const [shippingFee, setShippingFee] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("BKASH");
   const [transactionId, setTransactionId] = useState("");
   // Payment Method / Transaction ID only make sense once there's actually a
   // payment being recorded — collapsed until Advance has a value, per the

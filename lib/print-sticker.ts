@@ -80,7 +80,7 @@ function stickerHtml(order: OrderListItem, storeName: string): string {
       <div class="courier-row"><span class="label">Parcel ID:</span> <span class="value parcel">${esc(consignmentId ?? "N/A")}</span></div>
       <div class="courier-barcode-label">Courier Barcode</div>
       ${courierBarcode}
-      <div class="cod">COD - ${esc(formatAmount(order.total))}</div>
+      <div class="cod">COD - ${esc(formatAmount(Math.max(0, Number(order.total) - order.amountPaid)))}</div>
     </section>`;
 }
 
