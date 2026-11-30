@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { PageHeader } from "@/components/layout/page-header";
 import type {
   Category,
+  ChannelBrand,
   ChannelComboBanner,
   ChannelComboTier,
   ChannelHeroSlide,
@@ -213,6 +214,7 @@ const SOCIAL_PLATFORM_OPTIONS: { value: ChannelSocialPlatform; label: string }[]
   { value: "website", label: "Website" },
 ];
 const MAX_SOCIAL_LINKS = 8;
+const MAX_BRANDS = 30;
 
 // <input type="datetime-local"> wants/returns "YYYY-MM-DDTHH:mm" in the
 // browser's local time, with no timezone — these two convert that to/from
@@ -308,6 +310,10 @@ export default function ChannelSettingsPage() {
   // number and "আমাদের ফলো করুন" social links.
   const [customerCarePhone, setCustomerCarePhone] = useState("");
   const [socialLinks, setSocialLinks] = useState<ChannelSocialLink[]>([]);
+  // Social & Contact — the storefront homepage's "আমাদের ব্র্যান্ড" logo row,
+  // each card linking out to that brand's own website.
+  const [brands, setBrands] = useState<ChannelBrand[]>([]);
+  const [uploadingBrandLogo, setUploadingBrandLogo] = useState<number | null>(null);
   // Other Settings — the storefront cart's minimum order gate (taka). Kept
   // as a string while editing; blank/zero means no minimum.
   const [minimumOrderAmount, setMinimumOrderAmount] = useState("");
@@ -416,6 +422,7 @@ export default function ChannelSettingsPage() {
     );
     setCustomerCarePhone(channel.themeConfig?.customerCarePhone ?? "");
     setSocialLinks(channel.themeConfig?.socialLinks ?? []);
+    setBrands(channel.themeConfig?.brands ?? []);
     setMinimumOrderAmount(
       channel.themeConfig?.minimumOrderAmount ? String(channel.themeConfig.minimumOrderAmount) : "",
     );
@@ -722,6 +729,33 @@ export default function ChannelSettingsPage() {
   }
   function updateSocialLink(index: number, patch: Partial<ChannelSocialLink>) {
     setSocialLinks((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+  }
+
+  function addBrand() {
+    setBrands((prev) =>
+      prev.length >= MAX_BRANDS ? prev : [...prev, { name: "", logoUrl: "", link: "", enabled: true }],
+    );
+  }
+  function removeBrand(index: number) {
+    setBrands((prev) => prev.filter((_, i) => i !== index));
+  }
+  function updateBrand(index: number, patch: Partial<ChannelBrand>) {
+    setBrands((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b)));
+  }
+  async function handleBrandLogo(index: number, e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setError(null);
+    setUploadingBrandLogo(index);
+    try {
+      const { url } = await api.upload<{ url: string }>("/admin/uploads/image", file);
+      updateBrand(index, { logoUrl: url });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to upload image");
+    } finally {
+      setUploadingBrandLogo(null);
+    }
   }
 
   function addSpendingReward() {
@@ -1050,6 +1084,16 @@ export default function ChannelSettingsPage() {
       themeConfig.socialLinks = socialLinks
         .filter((s) => s.url.trim())
         .map((s) => ({ platform: s.platform, url: s.url.trim() }));
+      // Blank rows (no name, no logo yet, or no link entered) are dropped,
+      // same convention as socialLinks above.
+      themeConfig.brands = brands
+        .filter((b) => b.name.trim() && b.logoUrl.trim() && b.link.trim())
+        .map((b) => ({
+          name: b.name.trim(),
+          logoUrl: b.logoUrl,
+          link: b.link.trim(),
+          enabled: b.enabled ?? true,
+        }));
       const minOrder = Number(minimumOrderAmount);
       themeConfig.minimumOrderAmount = minimumOrderAmount.trim() && minOrder > 0 ? minOrder : undefined;
       // Blank rows (no description, or no amount entered) are dropped, same
@@ -2737,6 +2781,84 @@ export default function ChannelSettingsPage() {
                       className="mt-3 inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
                     >
                       + Add social link
+                    </button>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-black/10 p-3">
+                  <Label>Our Brands</Label>
+                  <p className="mb-3 text-xs text-foreground/50">
+                    Shown as &ldquo;আমাদের ব্র্যান্ড&rdquo; on the storefront homepage — a row of logo cards, each
+                    linking out to that brand&rsquo;s own website. Empty means that section doesn&rsquo;t render.
+                  </p>
+                  {brands.length > 0 && (
+                    <div className="mb-3 space-y-2">
+                      {brands.map((brand, i) => (
+                        <div
+                          key={i}
+                          className={`flex items-center gap-2 rounded-lg border border-black/10 p-2 ${
+                            brand.enabled === false ? "opacity-50" : ""
+                          }`}
+                        >
+                          <span
+                            title={
+                              brand.enabled === false ? "Off — hidden from storefront" : "On — shown on storefront"
+                            }
+                          >
+                            <Switch
+                              checked={brand.enabled ?? true}
+                              onChange={() => updateBrand(i, { enabled: !(brand.enabled ?? true) })}
+                            />
+                          </span>
+                          {brand.logoUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element -- preview of an uploaded file
+                            <img src={brand.logoUrl} alt={brand.name || "Brand logo"} className="h-10 w-10 shrink-0 rounded object-cover" />
+                          ) : (
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-black/5 text-[10px] text-foreground/40">
+                              No logo
+                            </span>
+                          )}
+                          <label className="shrink-0 cursor-pointer rounded-lg border border-black/10 bg-white px-2.5 py-2 text-xs font-medium hover:bg-black/5">
+                            {uploadingBrandLogo === i ? "Uploading…" : brand.logoUrl ? "Replace" : "Upload"}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/gif"
+                              className="hidden"
+                              disabled={uploadingBrandLogo === i}
+                              onChange={(e) => handleBrandLogo(i, e)}
+                            />
+                          </label>
+                          <Input
+                            value={brand.name}
+                            onChange={(e) => updateBrand(i, { name: e.target.value })}
+                            placeholder="Brand name"
+                            className="w-full text-sm"
+                          />
+                          <Input
+                            value={brand.link}
+                            onChange={(e) => updateBrand(i, { link: e.target.value })}
+                            placeholder="https://..."
+                            className="w-full text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeBrand(i)}
+                            className="shrink-0 rounded border border-black/10 px-2 py-2 text-xs text-status-cancelled"
+                            title="Remove"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {brands.length < MAX_BRANDS && (
+                    <button
+                      type="button"
+                      onClick={addBrand}
+                      className="inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
+                    >
+                      + Add brand
                     </button>
                   )}
                 </div>

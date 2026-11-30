@@ -205,6 +205,16 @@ export interface ChannelSocialLink {
   url: string;
 }
 
+// One card in the storefront's "আমাদের ব্র্যান্ড" (Our Brands) row — a logo
+// that links out to that brand's own website. Admin-curated, same
+// enabled-toggle convention as trust badges/health tips.
+export interface ChannelBrand {
+  name: string;
+  logoUrl: string;
+  link: string;
+  enabled?: boolean;
+}
+
 // One milestone row in the cart drawer's stacked "আর ৳X নিলে …" nudges —
 // e.g. { amount: 1300, description: "ফ্রি ডেলিভারি" } or
 // { amount: 2000, description: "১০% ছাড়", discountPercent: 10 }.
@@ -253,6 +263,7 @@ export interface ChannelThemeConfig {
   reviews?: ChannelReview[];
   customerCarePhone?: string;
   socialLinks?: ChannelSocialLink[];
+  brands?: ChannelBrand[];
   minimumOrderAmount?: number;
   spendingRewards?: ChannelSpendingReward[];
   quantityDiscounts?: ChannelQuantityDiscount[];

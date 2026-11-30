@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api-client";
 import { useChannelScope } from "@/lib/channel-scope-context";
-import type { OrderSource, PaymentMethod, Product, OrderDetail } from "@/lib/types";
+import type { OrderSource, PaymentMethod, Product, ProductVariant, OrderDetail } from "@/lib/types";
 import { formatAmount } from "@/lib/format";
 import { minPreorderNotifyAt, PREORDER_REASONS } from "@/lib/order-pipeline";
 import { PageHeader } from "@/components/layout/page-header";
@@ -124,11 +124,22 @@ const SOURCE_ICONS: Record<OrderSource, (props: { className?: string }) => JSX.E
 
 interface LineItem {
   productId: string;
+  // Set only when this line is one specific variant of a hasVariants
+  // product, not the base product — same OrderItem.variantId distinction
+  // the backend already stores (see create-order-item.dto.ts).
+  variantId?: string;
   productName: string;
   sku: string;
   image?: string;
   quantity: number;
   unitPrice: string; // blank = let the backend resolve channel/base price
+}
+
+// A plain productId isn't a unique line identity once variants are in play
+// (two variants of the same product are two different line items) — every
+// place that used to match/key on productId alone now goes through this.
+function lineKey(item: { productId: string; variantId?: string }): string {
+  return item.variantId ? `${item.productId}:${item.variantId}` : item.productId;
 }
 
 function availableStock(p: Product): number {
@@ -217,34 +228,57 @@ export default function NewOrderPage() {
     api.get<Product[]>("/admin/products").then(setProducts).catch(() => {});
   }, []);
 
-  const filteredProducts = useMemo(() => {
+  // One pickable row per sellable unit — a plain product is one row, but a
+  // `hasVariants` product (e.g. Tiger Balm 19.4g vs 30g, often priced and
+  // stocked differently — see ProductVariant's own schema comment) expands
+  // into one row per active variant instead of one row for the parent, so
+  // the picker always reflects what's actually orderable.
+  interface PickRow {
+    key: string;
+    product: Product;
+    variant?: ProductVariant;
+  }
+
+  const pickRows = useMemo<PickRow[]>(() => {
+    const rows: PickRow[] = [];
+    for (const p of products) {
+      const activeVariants = p.hasVariants ? (p.variants ?? []).filter((v) => v.isActive) : [];
+      if (activeVariants.length > 0) {
+        for (const v of activeVariants) rows.push({ key: `${p.id}:${v.id}`, product: p, variant: v });
+      } else {
+        rows.push({ key: p.id, product: p });
+      }
+    }
+
     const q = productSearch.trim().toLowerCase();
-    const pool = q
-      ? products.filter(
-          (p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q),
-        )
-      : products;
-    // Already-added products drop out of the picker instead of staying
-    // clickable — adjust the Qty on the left to add more of the same item.
-    const notAdded = pool.filter((p) => !lineItems.some((li) => li.productId === p.id));
+    const matched = q
+      ? rows.filter((r) => {
+          const name = r.variant ? `${r.product.name} ${r.variant.unitLabel ?? ""}` : r.product.name;
+          const sku = r.variant?.sku ?? r.product.sku;
+          return name.toLowerCase().includes(q) || sku.toLowerCase().includes(q);
+        })
+      : rows;
+    // Already-added lines drop out of the picker instead of staying
+    // clickable — adjust the Qty on the left to add more of the same line.
+    const notAdded = matched.filter((r) => !lineItems.some((li) => lineKey(li) === r.key));
     return notAdded.slice(0, 20);
   }, [products, productSearch, lineItems]);
 
-  function addProduct(p: Product) {
+  function addPickRow(row: PickRow) {
+    const { product: p, variant, key } = row;
     setLineItems((rows) => {
-      const existing = rows.find((r) => r.productId === p.id);
+      const existing = rows.find((r) => lineKey(r) === key);
       if (existing) {
-        return rows.map((r) =>
-          r.productId === p.id ? { ...r, quantity: r.quantity + 1 } : r,
-        );
+        return rows.map((r) => (lineKey(r) === key ? { ...r, quantity: r.quantity + 1 } : r));
       }
       return [
         ...rows,
         {
           productId: p.id,
-          productName: p.name,
-          sku: p.sku,
-          image: p.thumbnailUrl ?? p.images?.[0]?.url,
+          variantId: variant?.id,
+          productName: variant ? `${p.name} — ${variant.unitLabel ?? variant.sku}` : p.name,
+          sku: variant?.sku ?? p.sku,
+          image: variant?.imageUrl ?? p.thumbnailUrl ?? p.images?.[0]?.url,
           quantity: 1,
           unitPrice: "",
         },
@@ -252,14 +286,14 @@ export default function NewOrderPage() {
     });
   }
 
-  function updateLineItem(productId: string, patch: Partial<LineItem>) {
+  function updateLineItem(key: string, patch: Partial<LineItem>) {
     setLineItems((rows) =>
-      rows.map((r) => (r.productId === productId ? { ...r, ...patch } : r)),
+      rows.map((r) => (lineKey(r) === key ? { ...r, ...patch } : r)),
     );
   }
 
-  function removeLineItem(productId: string) {
-    setLineItems((rows) => rows.filter((r) => r.productId !== productId));
+  function removeLineItem(key: string) {
+    setLineItems((rows) => rows.filter((r) => lineKey(r) !== key));
   }
 
   // subTotal/orderTotal mirror OrdersService.createOrder's exact formula
@@ -269,9 +303,11 @@ export default function NewOrderPage() {
   // is the balance still due after that advance (COD collection amount),
   // which is why it's a separate figure from orderTotal.
   const subTotal = lineItems.reduce((sum, item) => {
+    const product = products.find((p) => p.id === item.productId);
+    const variant = item.variantId ? product?.variants?.find((v) => v.id === item.variantId) : undefined;
     const unitPrice = item.unitPrice
       ? Number(item.unitPrice)
-      : Number(products.find((p) => p.id === item.productId)?.basePrice ?? 0);
+      : Number(variant?.basePrice ?? product?.basePrice ?? 0);
     return sum + item.quantity * unitPrice;
   }, 0);
   const orderTotal = Math.max(
@@ -315,6 +351,7 @@ export default function NewOrderPage() {
         deliveryMethod: deliveryMethod || undefined,
         items: validItems.map((i) => ({
           productId: i.productId,
+          variantId: i.variantId,
           quantity: i.quantity,
           unitPrice: i.unitPrice ? Number(i.unitPrice) : undefined,
         })),
@@ -575,16 +612,19 @@ export default function NewOrderPage() {
               <div className="space-y-3">
                 {lineItems.map((item) => {
                   const product = products.find((p) => p.id === item.productId);
-                  const unitPrice = item.unitPrice ? Number(item.unitPrice) : Number(product?.basePrice ?? 0);
-                  const available = product ? availableStock(product) : null;
+                  const variant = item.variantId ? product?.variants?.find((v) => v.id === item.variantId) : undefined;
+                  const catalogPrice = variant?.basePrice ?? product?.basePrice ?? 0;
+                  const unitPrice = item.unitPrice ? Number(item.unitPrice) : Number(catalogPrice);
+                  const available = variant ? variant.stock : product ? availableStock(product) : null;
                   const lineTotal = item.quantity * unitPrice;
+                  const key = lineKey(item);
 
                   function setPrice(next: number) {
-                    updateLineItem(item.productId, { unitPrice: String(Math.max(0, next)) });
+                    updateLineItem(key, { unitPrice: String(Math.max(0, next)) });
                   }
 
                   return (
-                    <div key={item.productId} className="rounded-lg border border-black/5 p-3">
+                    <div key={key} className="rounded-lg border border-black/5 p-3">
                       <div className="flex items-start gap-3">
                         {item.image ? (
                           // eslint-disable-next-line @next/next/no-img-element -- admin-uploaded product image
@@ -608,7 +648,7 @@ export default function NewOrderPage() {
                                 (possibly edited) unitPrice below — so editing
                                 this line's price never looks like it changed
                                 the product's actual price. */}
-                            <span className="text-foreground/60">{formatAmount(product?.basePrice ?? 0)}</span>
+                            <span className="text-foreground/60">{formatAmount(catalogPrice)}</span>
                             {available !== null && (
                               <span className={available <= 0 ? "text-status-cancelled" : "text-foreground/40"}>
                                 Stock: {available}
@@ -618,7 +658,7 @@ export default function NewOrderPage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => removeLineItem(item.productId)}
+                          onClick={() => removeLineItem(key)}
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-status-cancelled/20 bg-status-cancelled/5 text-status-cancelled transition-colors hover:bg-status-cancelled hover:text-white"
                           aria-label="Remove"
                           title="Remove"
@@ -639,7 +679,7 @@ export default function NewOrderPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                updateLineItem(item.productId, {
+                                updateLineItem(key, {
                                   quantity: Math.max(1, item.quantity - 1),
                                 })
                               }
@@ -653,7 +693,7 @@ export default function NewOrderPage() {
                               min="1"
                               value={item.quantity}
                               onChange={(e) =>
-                                updateLineItem(item.productId, {
+                                updateLineItem(key, {
                                   quantity: Math.max(1, Number(e.target.value)),
                                 })
                               }
@@ -662,7 +702,7 @@ export default function NewOrderPage() {
                             <button
                               type="button"
                               onClick={() =>
-                                updateLineItem(item.productId, { quantity: item.quantity + 1 })
+                                updateLineItem(key, { quantity: item.quantity + 1 })
                               }
                               className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg border border-black/10 text-foreground/60 hover:bg-black/5"
                               aria-label="Increase quantity"
@@ -686,13 +726,13 @@ export default function NewOrderPage() {
                               type="number"
                               min="0"
                               step="0.01"
-                              value={String(Number(item.unitPrice !== "" ? item.unitPrice : (product?.basePrice ?? 0)))}
+                              value={String(Number(item.unitPrice !== "" ? item.unitPrice : catalogPrice))}
                               onBlur={(e) => {
                                 if (e.target.value !== "") {
-                                  updateLineItem(item.productId, { unitPrice: String(Number(e.target.value)) });
+                                  updateLineItem(key, { unitPrice: String(Number(e.target.value)) });
                                 }
                               }}
-                              onChange={(e) => updateLineItem(item.productId, { unitPrice: e.target.value })}
+                              onChange={(e) => updateLineItem(key, { unitPrice: e.target.value })}
                               className="w-0 min-w-0 flex-1 text-center !text-base [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                               title="Unit price (blank = storefront/base price)"
                             />
@@ -729,21 +769,25 @@ export default function NewOrderPage() {
               onChange={(e) => setProductSearch(e.target.value)}
             />
             <div className="mt-3 max-h-[32rem] space-y-2 overflow-y-auto">
-              {filteredProducts.map((p) => {
-                const available = availableStock(p);
-                const thumb = p.thumbnailUrl ?? p.images?.[0]?.url;
+              {pickRows.map((row) => {
+                const { product: p, variant } = row;
+                const available = variant ? variant.stock : availableStock(p);
+                const thumb = variant?.imageUrl ?? p.thumbnailUrl ?? p.images?.[0]?.url;
+                const name = variant ? `${p.name} — ${variant.unitLabel ?? variant.sku}` : p.name;
+                const sku = variant?.sku ?? p.sku;
+                const price = variant?.basePrice ?? p.basePrice;
                 return (
                   <button
-                    key={p.id}
+                    key={row.key}
                     type="button"
-                    onClick={() => addProduct(p)}
+                    onClick={() => addPickRow(row)}
                     className="flex w-full items-center gap-3 rounded-lg border border-black/5 p-2.5 text-left hover:bg-black/5"
                   >
                     {thumb ? (
                       // eslint-disable-next-line @next/next/no-img-element -- admin-uploaded product image
                       <img
                         src={thumb}
-                        alt={p.name}
+                        alt={name}
                         className="h-14 w-14 shrink-0 rounded-md object-cover"
                       />
                     ) : (
@@ -752,10 +796,10 @@ export default function NewOrderPage() {
                       </span>
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-base font-medium text-foreground">{p.name}</div>
-                      <div className="text-sm font-medium text-primary">SKU: {p.sku}</div>
+                      <div className="truncate text-base font-medium text-foreground">{name}</div>
+                      <div className="text-sm font-medium text-primary">SKU: {sku}</div>
                       <div className="mt-1 flex items-center justify-between text-sm">
-                        <span className="text-foreground/60">Price: {formatAmount(p.basePrice)}</span>
+                        <span className="text-foreground/60">Price: {formatAmount(price)}</span>
                         <span className={available <= 0 ? "text-status-cancelled" : "text-foreground/40"}>
                           Stock: {available}
                         </span>
@@ -764,7 +808,7 @@ export default function NewOrderPage() {
                   </button>
                 );
               })}
-              {filteredProducts.length === 0 && (
+              {pickRows.length === 0 && (
                 <p className="py-6 text-center text-base text-foreground/50">No products found.</p>
               )}
             </div>
