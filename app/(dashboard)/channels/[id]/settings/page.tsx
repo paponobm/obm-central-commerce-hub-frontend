@@ -200,6 +200,7 @@ const TABS = [
   { key: "social", label: "Social & Contact" },
   { key: "other", label: "Other Settings" },
   { key: "vipCoupon", label: "VIP কুপন" },
+  { key: "marketing", label: "Marketing & SEO" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -339,6 +340,13 @@ export default function ChannelSettingsPage() {
   const [vipCouponDiscountPercent, setVipCouponDiscountPercent] = useState("");
   const [vipCoupons, setVipCoupons] = useState<VipCoupon[] | null>(null);
   const [vipCouponsError, setVipCouponsError] = useState<string | null>(null);
+  // Marketing & SEO — this channel's own GA4/Meta Pixel/GTM IDs and Google
+  // Search Console verification code. The storefront only loads each
+  // script/tag when its ID is actually set.
+  const [googleAnalyticsId, setGoogleAnalyticsId] = useState("");
+  const [metaPixelId, setMetaPixelId] = useState("");
+  const [googleTagManagerId, setGoogleTagManagerId] = useState("");
+  const [googleSiteVerification, setGoogleSiteVerification] = useState("");
   const [allCategories, setAllCategories] = useState<Category[] | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [editingPositionSlug, setEditingPositionSlug] = useState<string | null>(null);
@@ -456,6 +464,10 @@ export default function ChannelSettingsPage() {
         ? String(channel.themeConfig.vipCoupon.discountPercent)
         : "",
     );
+    setGoogleAnalyticsId(channel.themeConfig?.googleAnalyticsId ?? "");
+    setMetaPixelId(channel.themeConfig?.metaPixelId ?? "");
+    setGoogleTagManagerId(channel.themeConfig?.googleTagManagerId ?? "");
+    setGoogleSiteVerification(channel.themeConfig?.googleSiteVerification ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel?.id]);
 
@@ -1132,6 +1144,10 @@ export default function ChannelSettingsPage() {
       themeConfig.vipCoupon = vipCouponDiscountPercent.trim()
         ? { discountPercent: Number(vipCouponDiscountPercent) }
         : undefined;
+      themeConfig.googleAnalyticsId = googleAnalyticsId.trim() || undefined;
+      themeConfig.metaPixelId = metaPixelId.trim() || undefined;
+      themeConfig.googleTagManagerId = googleTagManagerId.trim() || undefined;
+      themeConfig.googleSiteVerification = googleSiteVerification.trim() || undefined;
 
       await api.patch(`/admin/channels/${id}`, {
         name,
@@ -3144,6 +3160,70 @@ export default function ChannelSettingsPage() {
                       </table>
                     </div>
                   )}
+                </div>
+              </div>
+            )}
+
+            {tab === "marketing" && (
+              <div className="space-y-4">
+                <div className="rounded-lg border border-black/10 p-3">
+                  <Label>Google Analytics (GA4) Measurement ID</Label>
+                  <p className="mb-2 text-xs text-foreground/50">
+                    From analytics.google.com → Admin → Data streams → your web stream. Looks like
+                    &ldquo;G-XXXXXXXXXX&rdquo;. The storefront only loads the tracking script when this is set.
+                    Leave blank to not track this store in GA4.
+                  </p>
+                  <Input
+                    value={googleAnalyticsId}
+                    onChange={(e) => setGoogleAnalyticsId(e.target.value)}
+                    placeholder="e.g. G-XXXXXXXXXX"
+                    className="w-full max-w-xs text-sm"
+                  />
+                </div>
+
+                <div className="rounded-lg border border-black/10 p-3">
+                  <Label>Meta Pixel ID</Label>
+                  <p className="mb-2 text-xs text-foreground/50">
+                    From business.facebook.com/events_manager → your pixel. Used for Facebook/Instagram ad
+                    retargeting and reporting — only worth setting if ads are actually running for this store.
+                    Leave blank to skip it.
+                  </p>
+                  <Input
+                    value={metaPixelId}
+                    onChange={(e) => setMetaPixelId(e.target.value)}
+                    placeholder="e.g. 1234567890123456"
+                    className="w-full max-w-xs text-sm"
+                  />
+                </div>
+
+                <div className="rounded-lg border border-black/10 p-3">
+                  <Label>Google Tag Manager Container ID</Label>
+                  <p className="mb-2 text-xs text-foreground/50">
+                    From tagmanager.google.com. An alternative to setting GA4/Pixel IDs directly above — once
+                    this container loads, tags (including GA4 and the Meta Pixel) can instead be managed entirely
+                    from the GTM dashboard without further code changes. Looks like &ldquo;GTM-XXXXXXX&rdquo;.
+                  </p>
+                  <Input
+                    value={googleTagManagerId}
+                    onChange={(e) => setGoogleTagManagerId(e.target.value)}
+                    placeholder="e.g. GTM-XXXXXXX"
+                    className="w-full max-w-xs text-sm"
+                  />
+                </div>
+
+                <div className="rounded-lg border border-black/10 p-3">
+                  <Label>Google Search Console verification code</Label>
+                  <p className="mb-2 text-xs text-foreground/50">
+                    From search.google.com/search-console → Add property → HTML tag method — paste just the
+                    &ldquo;content&rdquo; value it gives you, not the whole tag. The storefront renders it as a
+                    verification meta tag so ownership can be confirmed without a DNS change.
+                  </p>
+                  <Input
+                    value={googleSiteVerification}
+                    onChange={(e) => setGoogleSiteVerification(e.target.value)}
+                    placeholder="e.g. AbCdEfGhIjKlMnOpQrStUvWxYz123456789"
+                    className="w-full max-w-xs text-sm"
+                  />
                 </div>
               </div>
             )}

@@ -270,6 +270,10 @@ export interface ChannelThemeConfig {
   deliveryCharge?: number;
   coupons?: ChannelCoupon[];
   vipCoupon?: ChannelVipCouponSettings;
+  googleAnalyticsId?: string;
+  metaPixelId?: string;
+  googleTagManagerId?: string;
+  googleSiteVerification?: string;
 }
 
 export interface Channel {
