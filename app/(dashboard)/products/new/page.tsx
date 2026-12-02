@@ -213,6 +213,12 @@ export default function NewProductPage() {
       mode === "variable" && usedOptions.length === 1 ? usedOptions[0].name.trim() : undefined;
     return {
       name: name.trim(),
+      // Included so autosave keeps the draft's SKU in sync with whatever's
+      // typed here, same as every other field below — without this, a draft
+      // auto-created (see autoSave's first-create branch) before Base SKU
+      // was typed stayed stuck on its random placeholder forever unless the
+      // admin went on to explicitly click Save as Draft/Publish.
+      sku: baseSku.trim() || undefined,
       slug: urlSlug.trim() || undefined,
       slogan: slogan.trim() || undefined,
       shortDescription: shortDescription.trim() || undefined,
@@ -247,8 +253,12 @@ export default function NewProductPage() {
       if (!draftIdRef.current) {
         const initialStock = mode === "single" && singleRow.stock ? Number(singleRow.stock) : 0;
         const created = await api.post<Product>("/admin/products", {
-          sku: baseSku.trim() || generateDraftSku(),
           ...payload,
+          // After the spread, not before — payload's own `sku` is just
+          // `baseSku.trim() || undefined`, which would otherwise silently
+          // wipe out the placeholder fallback below whenever Base SKU is
+          // still blank at this point.
+          sku: baseSku.trim() || generateDraftSku(),
           isActive: false,
           isDraft: true,
           initialStock,
