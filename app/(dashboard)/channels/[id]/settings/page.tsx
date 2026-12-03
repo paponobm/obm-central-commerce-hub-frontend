@@ -245,6 +245,119 @@ function toSlideForm(s: ChannelHeroSlide): SlideForm {
   };
 }
 
+// Recursive — a sub-category's own `subs` (sub-sub-categories) are
+// serialized the same way, to any depth the admin has actually nested.
+function serializeQuizSub(s: ChannelQuizSub): ChannelQuizSub {
+  return {
+    label: s.label.trim(),
+    description: s.description?.trim() || undefined,
+    productIds: s.productIds,
+    subs: (s.subs ?? []).filter((ss) => ss.label.trim()).map(serializeQuizSub),
+  };
+}
+
+function ProductThumb({ product }: { product: Product }) {
+  return product.thumbnailUrl ? (
+    // eslint-disable-next-line @next/next/no-img-element -- small admin-only thumbnail, no need for next/image here
+    <img src={product.thumbnailUrl} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
+  ) : (
+    <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-black/5 text-[9px] text-foreground/40">
+      No img
+    </span>
+  );
+}
+
+// The Problem tab's product picker (used for both a sub-category's own
+// products and a sub-sub-category's) — shows a thumbnail per product, and
+// the dropdown lists the storefront's products (first 8, filtered as the
+// admin types) even before anything is typed, so it's browsable rather than
+// needing the exact name first.
+function QuizProductPicker({
+  assignedIds,
+  channelProducts,
+  search,
+  onSearchChange,
+  onAdd,
+  onRemove,
+}: {
+  assignedIds: string[];
+  channelProducts: Product[];
+  search: string;
+  onSearchChange: (value: string) => void;
+  onAdd: (productId: string) => void;
+  onRemove: (productId: string) => void;
+}) {
+  const assigned = assignedIds
+    .map((id) => channelProducts.find((p) => p.id === id))
+    .filter((p): p is Product => !!p);
+  const term = search.trim().toLowerCase();
+  const matches = channelProducts
+    .filter((p) => !assignedIds.includes(p.id) && (!term || p.name.toLowerCase().includes(term)))
+    .slice(0, 8);
+
+  return (
+    <div className="mt-2">
+      <Label>Products</Label>
+      {assigned.length === 0 ? (
+        <p className="text-xs text-foreground/50">No products selected yet.</p>
+      ) : (
+        <div className="space-y-1.5">
+          {assigned.map((p) => (
+            <div key={p.id} className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5">
+              <ProductThumb product={p} />
+              <span className="flex-1 text-sm">
+                {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => onRemove(p.id)}
+                className="shrink-0 rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
+                title="Remove"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {channelProducts.length > 0 && (
+        <div className="mt-2">
+          <Input
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search this storefront's products by name…"
+            className="w-full text-sm"
+          />
+          {matches.length > 0 ? (
+            <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
+              {matches.map((p) => (
+                <div key={p.id} className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5">
+                  <ProductThumb product={p} />
+                  <span className="flex-1 text-sm">
+                    {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      onAdd(p.id);
+                      onSearchChange("");
+                    }}
+                  >
+                    + Add
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-foreground/50">No matching products.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ChannelSettingsPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -277,6 +390,9 @@ export default function ChannelSettingsPage() {
   // search/select).
   const [quizProblems, setQuizProblems] = useState<ChannelQuizProblem[]>([]);
   const [quizSubSearch, setQuizSubSearch] = useState<Record<string, string>>({});
+  // Sub-sub-categories (one level under a sub-category) — keyed
+  // "<problemIndex>:<subIndex>:<subSubIndex>", same reasoning as quizSubSearch.
+  const [quizSubSubSearch, setQuizSubSubSearch] = useState<Record<string, string>>({});
   // Up to MAX_COMBO_BANNERS separate combo promos — shown side by side on
   // larger screens once there are 2 (see the storefront's ComboBanner).
   const [comboBanners, setComboBanners] = useState<ChannelComboBanner[]>([DEFAULT_COMBO_BANNER]);
@@ -638,6 +754,110 @@ export default function ChannelSettingsPage() {
       prev.map((p, i) =>
         i === pi
           ? { ...p, subs: p.subs.map((s, j) => (j === si ? { ...s, productIds: s.productIds.filter((id) => id !== productId) } : s)) }
+          : p,
+      ),
+    );
+  }
+
+  // Sub-sub-categories — one level under a sub-category (e.g. "টেনশন টাইপ"
+  // under "মাথাব্যথা বা মাইগ্রেন"). Mirrors the sub-category handlers above
+  // exactly, just addressed with an extra index.
+  function addQuizSubSub(pi: number, si: number) {
+    setQuizProblems((prev) =>
+      prev.map((p, i) =>
+        i === pi
+          ? {
+              ...p,
+              subs: p.subs.map((s, j) => {
+                const subs = s.subs ?? [];
+                return j === si && subs.length < MAX_QUIZ_SUBS
+                  ? { ...s, subs: [...subs, { label: "", description: "", productIds: [] }] }
+                  : s;
+              }),
+            }
+          : p,
+      ),
+    );
+  }
+
+  function removeQuizSubSub(pi: number, si: number, ssi: number) {
+    setQuizProblems((prev) =>
+      prev.map((p, i) =>
+        i === pi
+          ? {
+              ...p,
+              subs: p.subs.map((s, j) =>
+                j === si ? { ...s, subs: (s.subs ?? []).filter((_, k) => k !== ssi) } : s,
+              ),
+            }
+          : p,
+      ),
+    );
+  }
+
+  function updateQuizSubSub(pi: number, si: number, ssi: number, patch: Partial<ChannelQuizSub>) {
+    setQuizProblems((prev) =>
+      prev.map((p, i) =>
+        i === pi
+          ? {
+              ...p,
+              subs: p.subs.map((s, j) =>
+                j === si
+                  ? { ...s, subs: (s.subs ?? []).map((ss, k) => (k === ssi ? { ...ss, ...patch } : ss)) }
+                  : s,
+              ),
+            }
+          : p,
+      ),
+    );
+  }
+
+  function addQuizSubSubProduct(pi: number, si: number, ssi: number, productId: string) {
+    setQuizProblems((prev) =>
+      prev.map((p, i) =>
+        i === pi
+          ? {
+              ...p,
+              subs: p.subs.map((s, j) =>
+                j === si
+                  ? {
+                      ...s,
+                      subs: (s.subs ?? []).map((ss, k) =>
+                        k === ssi
+                          ? {
+                              ...ss,
+                              productIds: ss.productIds.includes(productId)
+                                ? ss.productIds
+                                : [...ss.productIds, productId],
+                            }
+                          : ss,
+                      ),
+                    }
+                  : s,
+              ),
+            }
+          : p,
+      ),
+    );
+  }
+
+  function removeQuizSubSubProduct(pi: number, si: number, ssi: number, productId: string) {
+    setQuizProblems((prev) =>
+      prev.map((p, i) =>
+        i === pi
+          ? {
+              ...p,
+              subs: p.subs.map((s, j) =>
+                j === si
+                  ? {
+                      ...s,
+                      subs: (s.subs ?? []).map((ss, k) =>
+                        k === ssi ? { ...ss, productIds: ss.productIds.filter((id) => id !== productId) } : ss,
+                      ),
+                    }
+                  : s,
+              ),
+            }
           : p,
       ),
     );
@@ -1020,13 +1240,7 @@ export default function ChannelSettingsPage() {
         .map((p) => ({
           label: p.label.trim(),
           description: p.description?.trim() || undefined,
-          subs: p.subs
-            .filter((s) => s.label.trim())
-            .map((s) => ({
-              label: s.label.trim(),
-              description: s.description?.trim() || undefined,
-              productIds: s.productIds,
-            })),
+          subs: p.subs.filter((s) => s.label.trim()).map(serializeQuizSub),
         }));
       // Blank combos (never given a title) are dropped, same as blank tiers.
       themeConfig.comboBanners = comboBanners
@@ -2173,19 +2387,7 @@ export default function ChannelSettingsPage() {
                       <div className="space-y-3">
                         {problem.subs.map((sub, si) => {
                           const key = `${pi}:${si}`;
-                          const search = quizSubSearch[key] ?? "";
-                          const matches = search.trim()
-                            ? channelProducts
-                                .filter(
-                                  (p) =>
-                                    !sub.productIds.includes(p.id) &&
-                                    p.name.toLowerCase().includes(search.trim().toLowerCase()),
-                                )
-                                .slice(0, 8)
-                            : [];
-                          const assigned = sub.productIds
-                            .map((id) => channelProducts.find((p) => p.id === id))
-                            .filter((p): p is Product => !!p);
+                          const subs = sub.subs ?? [];
                           return (
                             <div key={si} className="rounded-lg border border-black/10 p-3">
                               <div className="mb-2 flex items-center justify-between gap-2">
@@ -2213,70 +2415,73 @@ export default function ChannelSettingsPage() {
                                 />
                               </div>
 
-                              <div className="mt-2">
-                                <Label>Products</Label>
-                                {assigned.length === 0 ? (
-                                  <p className="text-xs text-foreground/50">No products selected yet.</p>
-                                ) : (
-                                  <div className="space-y-1.5">
-                                    {assigned.map((p) => (
-                                      <div
-                                        key={p.id}
-                                        className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5"
-                                      >
-                                        <span className="flex-1 text-sm">
-                                          {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() => removeQuizSubProduct(pi, si, p.id)}
-                                          className="shrink-0 rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
-                                          title="Remove"
-                                        >
-                                          ✕
-                                        </button>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                                {channelProducts.length > 0 && (
-                                  <div className="mt-2">
-                                    <Input
-                                      value={search}
-                                      onChange={(e) =>
-                                        setQuizSubSearch((prev) => ({ ...prev, [key]: e.target.value }))
-                                      }
-                                      placeholder="Search this storefront's products by name…"
-                                      className="w-full text-sm"
-                                    />
-                                    {search.trim() &&
-                                      (matches.length > 0 ? (
-                                        <div className="mt-2 space-y-1.5">
-                                          {matches.map((p) => (
-                                            <div
-                                              key={p.id}
-                                              className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5"
-                                            >
-                                              <span className="flex-1 text-sm">
-                                                {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
-                                              </span>
-                                              <Button
-                                                type="button"
-                                                variant="secondary"
-                                                onClick={() => {
-                                                  addQuizSubProduct(pi, si, p.id);
-                                                  setQuizSubSearch((prev) => ({ ...prev, [key]: "" }));
-                                                }}
-                                              >
-                                                + Add
-                                              </Button>
-                                            </div>
-                                          ))}
+                              <QuizProductPicker
+                                assignedIds={sub.productIds}
+                                channelProducts={channelProducts}
+                                search={quizSubSearch[key] ?? ""}
+                                onSearchChange={(value) => setQuizSubSearch((prev) => ({ ...prev, [key]: value }))}
+                                onAdd={(productId) => addQuizSubProduct(pi, si, productId)}
+                                onRemove={(productId) => removeQuizSubProduct(pi, si, productId)}
+                              />
+
+                              <div className="mt-3 border-t border-black/5 pt-3">
+                                <Label>Sub-sub-categories</Label>
+                                <div className="space-y-3">
+                                  {subs.map((subSub, ssi) => {
+                                    const subKey = `${pi}:${si}:${ssi}`;
+                                    return (
+                                      <div key={ssi} className="rounded-lg border border-black/10 bg-black/[0.02] p-3">
+                                        <div className="mb-2 flex items-center justify-between gap-2">
+                                          <span className="text-xs font-semibold text-foreground/50">
+                                            Sub-sub-category {ssi + 1}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => removeQuizSubSub(pi, si, ssi)}
+                                            className="rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
+                                          >
+                                            Remove
+                                          </button>
                                         </div>
-                                      ) : (
-                                        <p className="mt-2 text-xs text-foreground/50">No matching products.</p>
-                                      ))}
-                                  </div>
+                                        <div className="space-y-2">
+                                          <Input
+                                            value={subSub.label}
+                                            onChange={(e) => updateQuizSubSub(pi, si, ssi, { label: e.target.value })}
+                                            placeholder="Sub-sub-category title, e.g. টেনশন টাইপ"
+                                            maxLength={80}
+                                          />
+                                          <Input
+                                            value={subSub.description ?? ""}
+                                            onChange={(e) =>
+                                              updateQuizSubSub(pi, si, ssi, { description: e.target.value })
+                                            }
+                                            placeholder="Description (optional)"
+                                            maxLength={160}
+                                          />
+                                        </div>
+
+                                        <QuizProductPicker
+                                          assignedIds={subSub.productIds}
+                                          channelProducts={channelProducts}
+                                          search={quizSubSubSearch[subKey] ?? ""}
+                                          onSearchChange={(value) =>
+                                            setQuizSubSubSearch((prev) => ({ ...prev, [subKey]: value }))
+                                          }
+                                          onAdd={(productId) => addQuizSubSubProduct(pi, si, ssi, productId)}
+                                          onRemove={(productId) => removeQuizSubSubProduct(pi, si, ssi, productId)}
+                                        />
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                {subs.length < MAX_QUIZ_SUBS && (
+                                  <button
+                                    type="button"
+                                    onClick={() => addQuizSubSub(pi, si)}
+                                    className="mt-3 inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
+                                  >
+                                    + Add sub-sub-category
+                                  </button>
                                 )}
                               </div>
                             </div>

@@ -150,6 +150,9 @@ export interface ChannelQuizSub {
   label: string;
   description?: string;
   productIds: string[];
+  // One further nesting level ("sub-sub-category") — a sub-category can
+  // have its own productIds AND its own subs at the same time.
+  subs?: ChannelQuizSub[];
 }
 
 export interface ChannelQuizProblem {
