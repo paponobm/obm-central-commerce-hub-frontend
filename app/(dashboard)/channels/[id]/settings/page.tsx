@@ -287,6 +287,7 @@ function QuizProductPicker({
   onAdd: (productId: string) => void;
   onRemove: (productId: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const assigned = assignedIds
     .map((id) => channelProducts.find((p) => p.id === id))
     .filter((p): p is Product => !!p);
@@ -325,33 +326,39 @@ function QuizProductPicker({
           <Input
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
+            onFocus={() => setOpen(true)}
+            // Delayed so a click on a result row below (which blurs this
+            // input first) still has time to register before the list
+            // disappears — same pattern as FilterDrawer's click-outside.
+            onBlur={() => setTimeout(() => setOpen(false), 150)}
             placeholder="Search this storefront's products by name…"
             className="w-full text-sm"
           />
-          {matches.length > 0 ? (
-            <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
-              {matches.map((p) => (
-                <div key={p.id} className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5">
-                  <ProductThumb product={p} />
-                  <span className="flex-1 text-sm">
-                    {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
-                  </span>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      onAdd(p.id);
-                      onSearchChange("");
-                    }}
-                  >
-                    + Add
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-2 text-xs text-foreground/50">No matching products.</p>
-          )}
+          {open &&
+            (matches.length > 0 ? (
+              <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto">
+                {matches.map((p) => (
+                  <div key={p.id} className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5">
+                    <ProductThumb product={p} />
+                    <span className="flex-1 text-sm">
+                      {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        onAdd(p.id);
+                        onSearchChange("");
+                      }}
+                    >
+                      + Add
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-foreground/50">No matching products.</p>
+            ))}
         </div>
       )}
     </div>

@@ -71,6 +71,10 @@ const ORIGIN_COUNTRIES = [
   "Pakistan",
   "Sri Lanka",
   "Singapore",
+  "UAE",
+  "Myanmar",
+  "Cambodia",
+  "Vietnam",
 ];
 
 // "কার জন্য" (Who is this for) — multi-select, unlike Origin, so it's a
