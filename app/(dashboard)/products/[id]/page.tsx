@@ -1448,6 +1448,11 @@ export default function ProductDetailsTab() {
                 </div>
                 <div>
                   <Label className="!text-base">Focus Keywords</Label>
+                  <p className="mb-1.5 text-sm text-foreground/60">
+                    Also used for on-site search, not just SEO — add spelling variants, Banglish, or the
+                    English/Bengali name a customer might type instead (e.g. দাদ, দাউদ, Vicks, ভিক্স) so this product
+                    turns up no matter which one they use.
+                  </p>
                   <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-black/10 bg-white px-2 py-1.5">
                     {focusKeywords.map((kw) => (
                       <span

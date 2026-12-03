@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
+import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/badge";
 import { LoadingLine } from "@/components/ui/spinner";
@@ -104,6 +105,9 @@ interface FormState {
   slugTouched: boolean;
   imageUrl: string;
   slogan: string;
+  // Rich-text HTML (RichTextEditor) — the long-form SEO/buying-guide copy
+  // shown at the bottom of this category's storefront page.
+  description: string;
   parentId: string;
   // Active channels this category should be published to — exhaustive, sent
   // to PUT /admin/categories/:id/channels on save. Whether any are checked
@@ -120,6 +124,7 @@ const EMPTY_FORM: FormState = {
   slugTouched: false,
   imageUrl: "",
   slogan: "",
+  description: "",
   parentId: "",
   channelIds: [],
 };
@@ -168,6 +173,16 @@ export default function CategoriesPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Set when a delete is refused because the category still has products —
+  // null = that picker modal is closed. `targetId` is the admin's choice of
+  // where to move them before the delete is retried.
+  const [reassign, setReassign] = useState<{
+    category: Category;
+    productCount: number;
+    targetId: string;
+  } | null>(null);
+  const [reassignError, setReassignError] = useState<string | null>(null);
+  const [reassigning, setReassigning] = useState(false);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -216,6 +231,7 @@ export default function CategoriesPage() {
       slugTouched: true, // editing an existing slug shouldn't auto-regenerate under the admin
       imageUrl: category.imageUrl ?? "",
       slogan: category.slogan ?? "",
+      description: category.description ?? "",
       parentId: category.parentId ?? "",
       channelIds: channels.filter((ch) => isCategoryOnChannel(category, ch)).map((ch) => ch.id),
     });
@@ -281,6 +297,7 @@ export default function CategoriesPage() {
       // never see the removal and the old file would never get deleted.
       imageUrl: form.imageUrl.trim() || null,
       slogan: form.slogan.trim() || undefined,
+      description: form.description.trim() || undefined,
       parentId: form.parentId || undefined,
       // No separate Published switch — a category with no storefront
       // checked below is, by definition, published nowhere.
@@ -328,11 +345,45 @@ export default function CategoriesPage() {
       await api.delete(`/admin/categories/${category.id}`);
       await loadCategories();
     } catch (err) {
-      setLoadError(
-        err instanceof ApiError ? err.message : "Failed to delete category",
-      );
+      // The backend refuses with this code (plus how many products) instead
+      // of just failing when the category still has products — open the
+      // picker so the admin can say where those products go instead of
+      // dead-ending on a generic error.
+      const body = err instanceof ApiError ? (err.body as { code?: string; productCount?: number }) : undefined;
+      if (body?.code === "CATEGORY_HAS_PRODUCTS") {
+        setReassignError(null);
+        setReassign({ category, productCount: body.productCount ?? 0, targetId: "" });
+      } else {
+        setLoadError(
+          err instanceof ApiError ? err.message : "Failed to delete category",
+        );
+      }
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  function closeReassign() {
+    setReassign(null);
+    setReassignError(null);
+  }
+
+  async function confirmReassignAndDelete() {
+    if (!reassign || !reassign.targetId) return;
+    setReassigning(true);
+    setReassignError(null);
+    try {
+      await api.delete(
+        `/admin/categories/${reassign.category.id}?reassignTo=${encodeURIComponent(reassign.targetId)}`,
+      );
+      setReassign(null);
+      await loadCategories();
+    } catch (err) {
+      setReassignError(
+        err instanceof ApiError ? err.message : "Failed to move products and delete the category",
+      );
+    } finally {
+      setReassigning(false);
     }
   }
 
@@ -593,6 +644,18 @@ export default function CategoriesPage() {
             </div>
 
             <div>
+              <Label className="!text-base !font-bold">Description</Label>
+              <p className="mb-2 text-sm text-foreground/60">
+                Shown at the bottom of this category&apos;s storefront page — a short (150–300 word) buying guide
+                also helps this page rank better in search (e.g. &quot;কোমর ও জয়েন্ট ব্যথায় কোন বাম/জেল ভালো&quot;).
+              </p>
+              <RichTextEditor
+                value={form.description}
+                onChange={(html) => setForm((prev) => (prev ? { ...prev, description: html } : prev))}
+              />
+            </div>
+
+            <div>
               <Label className="!text-base !font-bold">Parent Category</Label>
               <Select
                 className="w-full !text-base"
@@ -647,6 +710,60 @@ export default function CategoriesPage() {
               </Button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!reassign}
+        onClose={closeReassign}
+        title="Move products before deleting"
+        titleClassName="!text-lg"
+      >
+        {reassign && (
+          <div className="space-y-5">
+            <p className="text-base text-foreground/70">
+              <b>{reassign.category.name}</b> still has <b>{reassign.productCount}</b> product
+              {reassign.productCount === 1 ? "" : "s"} (published or not) in it. Pick another category to move{" "}
+              {reassign.productCount === 1 ? "it" : "them"} to, then this category can be deleted.
+            </p>
+
+            <div>
+              <Label className="!text-base !font-bold">Move products to</Label>
+              <Select
+                className="w-full !text-base"
+                value={reassign.targetId}
+                onChange={(e) => setReassign((prev) => (prev ? { ...prev, targetId: e.target.value } : prev))}
+              >
+                <option value="">Select a category…</option>
+                {(categories ?? [])
+                  .filter((c) => c.id !== reassign.category.id)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </Select>
+            </div>
+
+            {reassignError && (
+              <p className="rounded-lg bg-status-cancelled/10 px-3 py-2 text-base text-status-cancelled">
+                {reassignError}
+              </p>
+            )}
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                onClick={confirmReassignAndDelete}
+                disabled={reassigning || !reassign.targetId}
+              >
+                {reassigning ? "Moving & deleting…" : "Move products & delete category"}
+              </Button>
+              <Button type="button" variant="secondary" onClick={closeReassign}>
+                Cancel
+              </Button>
+            </div>
+          </div>
         )}
       </Modal>
     </div>

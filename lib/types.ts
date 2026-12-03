@@ -300,6 +300,7 @@ export interface Category {
   slug: string;
   imageUrl: string | null;
   slogan: string | null;
+  description: string | null;
   parentId: string | null;
   isPublished: boolean;
 }
