@@ -189,7 +189,9 @@ export default function NewProductPage() {
     isActive: boolean;
   } | null>(null);
   const nameDuplicateRef = useRef<typeof nameDuplicate>(null);
-  const [nameDuplicateConfirmed, setNameDuplicateConfirmedState] = useState(false);
+  // Not component state — nothing renders based on whether the duplicate
+  // was confirmed, only autoSave()/submitProduct() read it (via the ref),
+  // so a plain ref avoids an unused-state lint error.
   const nameDuplicateConfirmedRef = useRef(false);
   const nameDuplicateAutosavePromptedRef = useRef(false);
   const [showNameDuplicateModal, setShowNameDuplicateModal] = useState(false);
@@ -201,7 +203,6 @@ export default function NewProductPage() {
   }
   function setNameDuplicateConfirmed(value: boolean) {
     nameDuplicateConfirmedRef.current = value;
-    setNameDuplicateConfirmedState(value);
   }
 
   // Looks up whether another product already has this exact name (trimmed,
