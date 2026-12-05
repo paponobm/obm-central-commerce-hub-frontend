@@ -8,6 +8,7 @@ import { SetProductSavingContext } from "./saving-context";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { OriginInput } from "@/components/ui/origin-input";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { LoadingLine } from "@/components/ui/spinner";
 import {
@@ -40,29 +41,6 @@ interface PricingForm {
   compareAtPrice: string;
   stock: string;
 }
-
-// Matches the storefront's own flag lookup (relief-care-bd's
-// components/flash-deal.tsx COUNTRY_FLAGS) — keeping the same list and
-// spelling here is what makes a product's flag badge actually show up.
-const ORIGIN_COUNTRIES = [
-  "Bangladesh",
-  "India",
-  "Thailand",
-  "China",
-  "Indonesia",
-  "Malaysia",
-  "USA",
-  "UK",
-  "Germany",
-  "Japan",
-  "Pakistan",
-  "Sri Lanka",
-  "Singapore",
-  "UAE",
-  "Myanmar",
-  "Cambodia",
-  "Vietnam",
-];
 
 // "কার জন্য" (Who is this for) — multi-select, unlike Origin, so it's a
 // checkbox list rather than a single dropdown. Not a fixed enum: shown here
@@ -1001,18 +979,7 @@ export default function ProductDetailsTab() {
                 <h2 className="mb-3 text-lg font-bold text-primary">Specifications / Key Features</h2>
                 <div>
                   <Label className="!text-base">Origin</Label>
-                  <Input
-                    list="origin-countries"
-                    className="w-full !text-base"
-                    value={origin}
-                    onChange={(e) => setOrigin(e.target.value)}
-                    placeholder="Select or type a country"
-                  />
-                  <datalist id="origin-countries">
-                    {ORIGIN_COUNTRIES.map((c) => (
-                      <option key={c} value={c} />
-                    ))}
-                  </datalist>
+                  <OriginInput value={origin} onChange={setOrigin} />
                 </div>
 
                 <div className="mt-4">

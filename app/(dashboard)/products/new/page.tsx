@@ -9,7 +9,9 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { OriginInput } from "@/components/ui/origin-input";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
+import { Modal } from "@/components/ui/modal";
 import {
   ComingSoonTab,
   DraftAutoSaveStatus,
@@ -53,29 +55,6 @@ let idSeq = 1;
 function nextId() {
   return idSeq++;
 }
-
-// Matches the storefront's own flag lookup (relief-care-bd's
-// components/flash-deal.tsx COUNTRY_FLAGS) — keeping the same list and
-// spelling here is what makes a product's flag badge actually show up.
-const ORIGIN_COUNTRIES = [
-  "Bangladesh",
-  "India",
-  "Thailand",
-  "China",
-  "Indonesia",
-  "Malaysia",
-  "USA",
-  "UK",
-  "Germany",
-  "Japan",
-  "Pakistan",
-  "Sri Lanka",
-  "Singapore",
-  "UAE",
-  "Myanmar",
-  "Cambodia",
-  "Vietnam",
-];
 
 // "কার জন্য" (Who is this for) — multi-select, unlike Origin, so it's a
 // checkbox list rather than a single dropdown. Not a fixed enum: shown here
@@ -197,6 +176,59 @@ export default function NewProductPage() {
   const [duplicating, setDuplicating] = useState(false);
   const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
 
+  // Same-name guard — warns when another product (draft or published)
+  // already has this exact name, and blocks both auto-save and the real
+  // Publish until the admin explicitly chooses to save anyway. Refs mirror
+  // the state so the debounced autoSave()/submitProduct() closures (which
+  // can run after a stale render) always read the latest value, same
+  // pattern as draftIdRef above.
+  const [nameDuplicate, setNameDuplicateState] = useState<{
+    id: string;
+    name: string;
+    isDraft: boolean;
+    isActive: boolean;
+  } | null>(null);
+  const nameDuplicateRef = useRef<typeof nameDuplicate>(null);
+  const [nameDuplicateConfirmed, setNameDuplicateConfirmedState] = useState(false);
+  const nameDuplicateConfirmedRef = useRef(false);
+  const nameDuplicateAutosavePromptedRef = useRef(false);
+  const [showNameDuplicateModal, setShowNameDuplicateModal] = useState(false);
+  const pendingSaveRef = useRef<"autosave" | "draft" | "publish" | null>(null);
+
+  function setNameDuplicate(value: typeof nameDuplicate) {
+    nameDuplicateRef.current = value;
+    setNameDuplicateState(value);
+  }
+  function setNameDuplicateConfirmed(value: boolean) {
+    nameDuplicateConfirmedRef.current = value;
+    setNameDuplicateConfirmedState(value);
+  }
+
+  // Looks up whether another product already has this exact name (trimmed,
+  // case-insensitive), excluding this product's own draft once it has one.
+  // Called both from the background banner check below AND, crucially,
+  // on-demand right before autoSave()/submitProduct() actually create —
+  // awaiting it there (instead of trusting only the backgrounded debounce)
+  // closes the race where a fast autosave could otherwise slip through and
+  // create the product before the background check had resolved.
+  async function checkNameDuplicate(term: string) {
+    try {
+      const matches = await api.get<Product[]>(
+        `/admin/products?search=${encodeURIComponent(term)}&includeInactive=true`,
+      );
+      return (
+        matches.find(
+          (p) => p.id !== draftIdRef.current && p.name.trim().toLowerCase() === term.toLowerCase(),
+        ) ?? null
+      );
+    } catch {
+      // Silent — a failed check just means no warning shows, same as a
+      // genuinely clean name; the explicit Save/Publish path isn't
+      // blocked by a network hiccup here.
+      return null;
+    }
+  }
+
   function generateDraftSku() {
     return `DRAFT-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
   }
@@ -251,6 +283,27 @@ export default function NewProductPage() {
 
   async function autoSave() {
     if (!name.trim()) return;
+    // Only gates the first create — once this product has its own id,
+    // further autosaves are just patching itself, not creating a second
+    // product with a clashing name. Checked on-demand (awaited) rather than
+    // trusting only the backgrounded banner check's cached result, so a
+    // fast autosave can never slip through and create the product before
+    // that background check has resolved. Only prompts once per unconfirmed
+    // duplicate so editing other fields afterward doesn't keep re-popping
+    // the modal; a name edit resets the prompted flag (see the duplicate
+    // check effect below).
+    if (!draftIdRef.current && !nameDuplicateConfirmedRef.current) {
+      const hit = await checkNameDuplicate(name.trim());
+      if (hit) {
+        setNameDuplicate({ id: hit.id, name: hit.name, isDraft: hit.isDraft, isActive: hit.isActive });
+        if (!nameDuplicateAutosavePromptedRef.current) {
+          nameDuplicateAutosavePromptedRef.current = true;
+          pendingSaveRef.current = "autosave";
+          setShowNameDuplicateModal(true);
+        }
+        return;
+      }
+    }
     setAutoSaveStatus("saving");
     try {
       const payload = buildDraftPayload();
@@ -329,6 +382,39 @@ export default function NewProductPage() {
     mode,
     singleRow,
   ]);
+
+  // Same-name check — debounced 500ms after the Product Name stops
+  // changing. Excludes this product's own draft id (once autosave has
+  // created it) so patching other fields on an already-saved draft never
+  // flags itself. A name edit always resets the "confirmed"/"already
+  // prompted" flags so a genuinely new name gets a fresh check.
+  useEffect(() => {
+    setNameDuplicateConfirmed(false);
+    nameDuplicateAutosavePromptedRef.current = false;
+    const term = name.trim();
+    if (!term) {
+      setNameDuplicate(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const matches = await api.get<Product[]>(
+          `/admin/products?search=${encodeURIComponent(term)}&includeInactive=true`,
+        );
+        const hit = matches.find(
+          (p) => p.id !== draftIdRef.current && p.name.trim().toLowerCase() === term.toLowerCase(),
+        );
+        setNameDuplicate(
+          hit ? { id: hit.id, name: hit.name, isDraft: hit.isDraft, isActive: hit.isActive } : null,
+        );
+      } catch {
+        // Silent — this is a soft warning, not a hard validation; a failed
+        // check just means no warning shows, same as a genuinely clean name.
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name]);
 
   // Copies the in-progress draft (once auto-save has created one) into a
   // brand-new separate draft product — variants/images/categories/Stock &
@@ -583,6 +669,27 @@ export default function NewProductPage() {
     await submitProduct(false);
   }
 
+  // "Save Anyway" on the same-name warning — marks this exact name as
+  // confirmed (so the gate in autoSave()/submitProduct() lets it through)
+  // and replays whichever save it had interrupted.
+  function confirmNameDuplicateAndContinue() {
+    setNameDuplicateConfirmed(true);
+    setShowNameDuplicateModal(false);
+    const action = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (action === "autosave") {
+      autoSave();
+    } else if (action === "draft") {
+      submitProduct(true);
+    } else if (action === "publish") {
+      submitProduct(false);
+    }
+  }
+  function cancelNameDuplicateModal() {
+    setShowNameDuplicateModal(false);
+    pendingSaveRef.current = null;
+  }
+
   // asDraft forces isActive:false and skips publishing to any channel
   // regardless of what's checked (see ProductsService.create, which also
   // enforces this independently) — a draft is never live anywhere, full
@@ -597,6 +704,19 @@ export default function NewProductPage() {
     if (!name.trim()) {
       setFormError("Please enter a product name.");
       return;
+    }
+    // Always re-checked on demand here too (not just the backgrounded
+    // banner check) — same race-closing reason as autoSave() above, plus
+    // this also catches a name that was only just typed, before the
+    // background check's own debounce has even had a chance to fire.
+    if (!nameDuplicateConfirmedRef.current) {
+      const hit = await checkNameDuplicate(name.trim());
+      if (hit) {
+        setNameDuplicate({ id: hit.id, name: hit.name, isDraft: hit.isDraft, isActive: hit.isActive });
+        pendingSaveRef.current = asDraft ? "draft" : "publish";
+        setShowNameDuplicateModal(true);
+        return;
+      }
     }
     if (!baseSku.trim()) {
       setFormError("Please enter a Base SKU.");
@@ -838,6 +958,17 @@ export default function NewProductPage() {
                         onChange={(e) => handleNameChange(e.target.value)}
                         placeholder="e.g. Premium Shutki"
                       />
+                      {nameDuplicate && (
+                        <p className="mt-2 text-sm text-status-cancelled">
+                          A product named &quot;{nameDuplicate.name}&quot; already exists (
+                          {nameDuplicate.isDraft
+                            ? "Draft"
+                            : nameDuplicate.isActive
+                              ? "Published"
+                              : "Inactive"}
+                          ).
+                        </p>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-4">
@@ -951,18 +1082,7 @@ export default function NewProductPage() {
                   <h2 className="mb-3 text-lg font-bold text-primary">Specifications / Key Features</h2>
                   <div>
                     <Label className="!text-base">Origin</Label>
-                    <Input
-                      list="origin-countries"
-                      className="w-full !text-base"
-                      value={origin}
-                      onChange={(e) => setOrigin(e.target.value)}
-                      placeholder="Select or type a country"
-                    />
-                    <datalist id="origin-countries">
-                      {ORIGIN_COUNTRIES.map((c) => (
-                        <option key={c} value={c} />
-                      ))}
-                    </datalist>
+                    <OriginInput value={origin} onChange={setOrigin} />
                   </div>
 
                   <div className="mt-4">
@@ -1624,6 +1744,30 @@ export default function NewProductPage() {
       {zoomedImage && (
         <ImageLightbox src={zoomedImage} alt="Thumbnail" onClose={() => setZoomedImage(null)} />
       )}
+
+      <Modal
+        open={showNameDuplicateModal}
+        onClose={cancelNameDuplicateModal}
+        title="Same product name already exists"
+      >
+        <p className="text-base text-foreground/80">
+          A product named <strong>&quot;{nameDuplicate?.name}&quot;</strong> already exists as{" "}
+          {nameDuplicate?.isDraft
+            ? "a Draft"
+            : nameDuplicate?.isActive
+              ? "a Published product"
+              : "an Inactive product"}
+          . Do you want to save this one anyway?
+        </p>
+        <div className="mt-6 flex justify-end gap-3">
+          <Button type="button" variant="secondary" onClick={cancelNameDuplicateModal} className="!text-base">
+            Cancel
+          </Button>
+          <Button type="button" onClick={confirmNameDuplicateAndContinue} className="!text-base">
+            Save Anyway
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }
