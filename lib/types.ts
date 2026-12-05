@@ -151,7 +151,13 @@ export interface ChannelQuizSub {
   description?: string;
   productIds: string[];
   // One further nesting level ("sub-sub-category") — a sub-category can
-  // have its own productIds AND its own subs at the same time.
+  // have its own productIds AND its own subs at the same time. On a
+  // sub-category's own subs, each entry is one of the fixed
+  // QUIZ_SUBSUB_PERSONAS ("নিজের জন্য" / "বাবা-মায়ের জন্য" / "শিশুর জন্য"),
+  // tagged onto a product via a checkbox next to it in the admin UI rather
+  // than edited as its own section — an entry only exists while its
+  // productIds is non-empty; the last product unchecked from a persona
+  // drops that persona's entry entirely.
   subs?: ChannelQuizSub[];
 }
 

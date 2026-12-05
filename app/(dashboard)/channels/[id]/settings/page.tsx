@@ -191,6 +191,15 @@ const LEAF_COLORS = [
   "#ea580c", // orange
 ];
 
+// The fixed "কার জন্য?" (who is this for?) set every sub-category's
+// sub-sub-category level now offers, replacing the old freeform
+// "+ Add sub-sub-category". Same 3 for every sub-category, in this order;
+// checking one reveals its own product picker (the same product can be
+// picked under more than one of these), unchecking just hides it — the
+// entry (and any products already picked for it) stays in quizProblems so
+// nothing is lost if it's re-checked later.
+const QUIZ_SUBSUB_PERSONAS = ["নিজের জন্য", "বাবা-মায়ের জন্য", "শিশুর জন্য"];
+
 // Older saves stored trustBadges as plain strings (fixed 4 slots, no icon)
 // or objects without the on/off toggle yet — normalized here so an older
 // channel loads cleanly into the new shape. Missing `enabled` defaults on,
@@ -298,6 +307,10 @@ function QuizProductPicker({
   onSearchChange,
   onAdd,
   onRemove,
+  personas,
+  isPersonaChecked,
+  onTogglePersona,
+  personaColorFor,
 }: {
   assignedIds: string[];
   channelProducts: Product[];
@@ -305,6 +318,14 @@ function QuizProductPicker({
   onSearchChange: (value: string) => void;
   onAdd: (productId: string) => void;
   onRemove: (productId: string) => void;
+  // Optional — when given, every assigned product row also gets one
+  // checkbox per persona (e.g. "নিজের জন্য") right there, instead of a
+  // separate sub-sub-category section: ticking one tags that SAME product
+  // into that audience, so one product can belong to more than one.
+  personas?: string[];
+  isPersonaChecked?: (productId: string, persona: string) => boolean;
+  onTogglePersona?: (productId: string, persona: string, checked: boolean) => void;
+  personaColorFor?: (persona: string) => string | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const assigned = assignedIds
@@ -318,16 +339,49 @@ function QuizProductPicker({
   return (
     <div className="mt-2">
       <Label>Products</Label>
+      {personas && (
+        <p className="mb-1.5 text-xs text-foreground/50">
+          Optional: tick কার জন্য? (who&rsquo;s it for) next to a product — a product can be ticked for more than
+          one. If nothing&rsquo;s ticked here, every product below shows as usual; once anything is ticked,
+          shoppers get an extra &ldquo;কার জন্য?&rdquo; question and only see the products ticked for their pick.
+        </p>
+      )}
       {assigned.length === 0 ? (
         <p className="text-xs text-foreground/50">No products selected yet.</p>
       ) : (
         <div className="space-y-1.5">
           {assigned.map((p) => (
-            <div key={p.id} className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5">
+            <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5">
               <ProductThumb product={p} />
-              <span className="flex-1 text-sm">
+              <span className="min-w-[120px] flex-1 text-sm">
                 {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
               </span>
+              {personas && (
+                <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                  {personas.map((persona) => {
+                    const checked = isPersonaChecked?.(p.id, persona) ?? false;
+                    const color = personaColorFor?.(persona);
+                    return (
+                      <label
+                        key={persona}
+                        className="flex items-center gap-1 text-[11px] text-foreground/60"
+                        title={persona}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => onTogglePersona?.(p.id, persona, e.target.checked)}
+                          className="h-3.5 w-3.5 shrink-0"
+                        />
+                        {checked && color && (
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                        )}
+                        <span className="max-w-[80px] truncate">{persona}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => onRemove(p.id)}
@@ -477,18 +531,16 @@ export default function ChannelSettingsPage() {
   // search/select).
   const [quizProblems, setQuizProblems] = useState<ChannelQuizProblem[]>([]);
   const [quizSubSearch, setQuizSubSearch] = useState<Record<string, string>>({});
-  // Sub-sub-categories (one level under a sub-category) — keyed
-  // "<problemIndex>:<subIndex>:<subSubIndex>", same reasoning as quizSubSearch.
-  const [quizSubSubSearch, setQuizSubSubSearch] = useState<Record<string, string>>({});
-  // Which Problem/Sub-category/Sub-sub-category sections are open — every
-  // existing one starts collapsed (empty sets) so a long-built-out quiz
-  // loads as a scannable list of headers, not a wall of fields; newly added
-  // ones are expanded immediately (see addQuizProblem/addQuizSub/
-  // addQuizSubSub) so there's something to type into right away. Keyed the
-  // same way as quizSubSearch/quizSubSubSearch above.
+  // Which Problem/Sub-category sections are open — every existing one starts
+  // collapsed (empty sets) so a long-built-out quiz loads as a scannable list
+  // of headers, not a wall of fields; newly added ones are expanded
+  // immediately (see addQuizProblem/addQuizSub) so there's something to type
+  // into right away. Keyed the same way as quizSubSearch above. Sub-sub-
+  // categories have no separate expand state — they're the fixed
+  // QUIZ_SUBSUB_PERSONAS checkboxes below, and checking one directly reveals
+  // its fields (the checkbox itself is the expand/collapse control).
   const [expandedProblems, setExpandedProblems] = useState<Set<number>>(new Set());
   const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set());
-  const [expandedSubSubs, setExpandedSubSubs] = useState<Set<string>>(new Set());
   // Up to MAX_COMBO_BANNERS separate combo promos — shown side by side on
   // larger screens once there are 2 (see the storefront's ComboBanner).
   const [comboBanners, setComboBanners] = useState<ChannelComboBanner[]>([DEFAULT_COMBO_BANNER]);
@@ -808,14 +860,6 @@ export default function ChannelSettingsPage() {
       return next;
     });
   }
-  function toggleSubSubExpanded(key: string) {
-    setExpandedSubSubs((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }
 
   function addQuizProblem() {
     if (quizProblems.length >= MAX_QUIZ_PROBLEMS) return;
@@ -878,95 +922,23 @@ export default function ChannelSettingsPage() {
     );
   }
 
+  // Also drops the product from every persona it was tagged into below —
+  // otherwise a persona could keep referencing a product id no longer in
+  // this sub-category's own list at all.
   function removeQuizSubProduct(pi: number, si: number, productId: string) {
     setQuizProblems((prev) =>
       prev.map((p, i) =>
         i === pi
-          ? { ...p, subs: p.subs.map((s, j) => (j === si ? { ...s, productIds: s.productIds.filter((id) => id !== productId) } : s)) }
-          : p,
-      ),
-    );
-  }
-
-  // Sub-sub-categories — one level under a sub-category (e.g. "টেনশন টাইপ"
-  // under "মাথাব্যথা বা মাইগ্রেন"). Mirrors the sub-category handlers above
-  // exactly, just addressed with an extra index.
-  function addQuizSubSub(pi: number, si: number) {
-    const sub = quizProblems[pi]?.subs[si];
-    const currentSubs = sub?.subs ?? [];
-    if (!sub || currentSubs.length >= MAX_QUIZ_SUBS) return;
-    const newIndex = currentSubs.length;
-    setQuizProblems((prev) =>
-      prev.map((p, i) =>
-        i === pi
-          ? {
-              ...p,
-              subs: p.subs.map((s, j) => {
-                const subs = s.subs ?? [];
-                return j === si && subs.length < MAX_QUIZ_SUBS
-                  ? { ...s, subs: [...subs, { label: "", description: "", productIds: [] }] }
-                  : s;
-              }),
-            }
-          : p,
-      ),
-    );
-    setExpandedSubSubs((prev) => new Set(prev).add(`${pi}:${si}:${newIndex}`));
-    setExpandedSubs((prev) => new Set(prev).add(`${pi}:${si}`));
-  }
-
-  function removeQuizSubSub(pi: number, si: number, ssi: number) {
-    setQuizProblems((prev) =>
-      prev.map((p, i) =>
-        i === pi
-          ? {
-              ...p,
-              subs: p.subs.map((s, j) =>
-                j === si ? { ...s, subs: (s.subs ?? []).filter((_, k) => k !== ssi) } : s,
-              ),
-            }
-          : p,
-      ),
-    );
-  }
-
-  function updateQuizSubSub(pi: number, si: number, ssi: number, patch: Partial<ChannelQuizSub>) {
-    setQuizProblems((prev) =>
-      prev.map((p, i) =>
-        i === pi
-          ? {
-              ...p,
-              subs: p.subs.map((s, j) =>
-                j === si
-                  ? { ...s, subs: (s.subs ?? []).map((ss, k) => (k === ssi ? { ...ss, ...patch } : ss)) }
-                  : s,
-              ),
-            }
-          : p,
-      ),
-    );
-  }
-
-  function addQuizSubSubProduct(pi: number, si: number, ssi: number, productId: string) {
-    setQuizProblems((prev) =>
-      prev.map((p, i) =>
-        i === pi
           ? {
               ...p,
               subs: p.subs.map((s, j) =>
                 j === si
                   ? {
                       ...s,
-                      subs: (s.subs ?? []).map((ss, k) =>
-                        k === ssi
-                          ? {
-                              ...ss,
-                              productIds: ss.productIds.includes(productId)
-                                ? ss.productIds
-                                : [...ss.productIds, productId],
-                            }
-                          : ss,
-                      ),
+                      productIds: s.productIds.filter((id) => id !== productId),
+                      subs: (s.subs ?? [])
+                        .map((ss) => ({ ...ss, productIds: ss.productIds.filter((id) => id !== productId) }))
+                        .filter((ss) => ss.productIds.length > 0),
                     }
                   : s,
               ),
@@ -976,25 +948,48 @@ export default function ChannelSettingsPage() {
     );
   }
 
-  function removeQuizSubSubProduct(pi: number, si: number, ssi: number, productId: string) {
+  // The "কার জন্য?" audience tag on one product within a sub-category —
+  // QUIZ_SUBSUB_PERSONAS ("নিজের জন্য" / "বাবা-মায়ের জন্য" / "শিশুর জন্য"),
+  // ticked right on that product's row instead of in a separate
+  // sub-sub-category section. A persona's entry in `subs` exists only while
+  // at least one product is tagged into it — checking the first product for
+  // an unused persona creates its entry, unchecking the last one tagged
+  // drops the entry entirely, so an audience with nothing in it is never
+  // sent to (or shown by) the storefront.
+  function toggleProductPersona(pi: number, si: number, productId: string, persona: string, checked: boolean) {
     setQuizProblems((prev) =>
-      prev.map((p, i) =>
-        i === pi
-          ? {
-              ...p,
-              subs: p.subs.map((s, j) =>
-                j === si
-                  ? {
-                      ...s,
-                      subs: (s.subs ?? []).map((ss, k) =>
-                        k === ssi ? { ...ss, productIds: ss.productIds.filter((id) => id !== productId) } : ss,
-                      ),
-                    }
-                  : s,
-              ),
+      prev.map((p, i) => {
+        if (i !== pi) return p;
+        return {
+          ...p,
+          subs: p.subs.map((s, j) => {
+            if (j !== si) return s;
+            const existingSubs = s.subs ?? [];
+            const idx = existingSubs.findIndex((ss) => ss.label === persona);
+            if (checked) {
+              if (idx === -1) {
+                return { ...s, subs: [...existingSubs, { label: persona, productIds: [productId] }] };
+              }
+              if (existingSubs[idx].productIds.includes(productId)) return s;
+              return {
+                ...s,
+                subs: existingSubs.map((ss, k) =>
+                  k === idx ? { ...ss, productIds: [...ss.productIds, productId] } : ss,
+                ),
+              };
             }
-          : p,
-      ),
+            if (idx === -1) return s;
+            const nextProductIds = existingSubs[idx].productIds.filter((id) => id !== productId);
+            return {
+              ...s,
+              subs:
+                nextProductIds.length === 0
+                  ? existingSubs.filter((_, k) => k !== idx)
+                  : existingSubs.map((ss, k) => (k === idx ? { ...ss, productIds: nextProductIds } : ss)),
+            };
+          }),
+        };
+      }),
     );
   }
 
@@ -1526,9 +1521,12 @@ export default function ChannelSettingsPage() {
     router.push("/");
   }
 
-  // Maps "<pi>:<si>" or "<pi>:<si>:<ssi>" → a color, one per leaf category
-  // (a sub-category with no sub-sub-categories, or any sub-sub-category) in
-  // depth-first reading order. Recomputed whenever the tree's shape changes.
+  // Maps "<pi>:<si>" or "<pi>:<si>:<persona>" → a color, one per leaf
+  // category (a sub-category with no persona-tagged products, or any
+  // persona that does have at least one) in depth-first reading order.
+  // Recomputed whenever the tree's shape changes. A persona only ever
+  // appears in `subs` while it has products (see toggleProductPersona), so
+  // there's no separate "enabled" check needed here.
   const leafColors = useMemo(() => {
     const map: Record<string, string> = {};
     let idx = 0;
@@ -1539,9 +1537,13 @@ export default function ChannelSettingsPage() {
           map[`${pi}:${si}`] = LEAF_COLORS[idx % LEAF_COLORS.length];
           idx++;
         } else {
-          subSubs.forEach((_, ssi) => {
-            map[`${pi}:${si}:${ssi}`] = LEAF_COLORS[idx % LEAF_COLORS.length];
-            idx++;
+          // Fixed persona order, not array/insertion order, so a color
+          // doesn't jump around depending on the order personas were checked in.
+          QUIZ_SUBSUB_PERSONAS.forEach((persona) => {
+            if (subSubs.some((ss) => ss.label === persona)) {
+              map[`${pi}:${si}:${persona}`] = LEAF_COLORS[idx % LEAF_COLORS.length];
+              idx++;
+            }
           });
         }
       });
@@ -2558,7 +2560,7 @@ export default function ChannelSettingsPage() {
                                       meta={
                                         isLeaf
                                           ? `${sub.productIds.length} product${sub.productIds.length === 1 ? "" : "s"}`
-                                          : `${subs.length} sub-sub-categor${subs.length === 1 ? "y" : "ies"}`
+                                          : `${subs.length} of ${QUIZ_SUBSUB_PERSONAS.length} audiences`
                                       }
                                       color={isLeaf ? leafColors[key] : undefined}
                                       expanded={subExpanded}
@@ -2589,82 +2591,17 @@ export default function ChannelSettingsPage() {
                                           }
                                           onAdd={(productId) => addQuizSubProduct(pi, si, productId)}
                                           onRemove={(productId) => removeQuizSubProduct(pi, si, productId)}
+                                          personas={QUIZ_SUBSUB_PERSONAS}
+                                          isPersonaChecked={(productId, persona) =>
+                                            subs.some(
+                                              (ss) => ss.label === persona && ss.productIds.includes(productId),
+                                            )
+                                          }
+                                          onTogglePersona={(productId, persona, checked) =>
+                                            toggleProductPersona(pi, si, productId, persona, checked)
+                                          }
+                                          personaColorFor={(persona) => leafColors[`${pi}:${si}:${persona}`]}
                                         />
-
-                                        <div className="border-t border-black/5 pt-3">
-                                          <Label>Sub-sub-categories</Label>
-                                          <div className="space-y-2">
-                                            {subs.map((subSub, ssi) => {
-                                              const subKey = `${pi}:${si}:${ssi}`;
-                                              const subSubExpanded = expandedSubSubs.has(subKey);
-                                              return (
-                                                <div
-                                                  key={ssi}
-                                                  className="overflow-hidden rounded-lg border border-black/10 bg-black/[0.02]"
-                                                >
-                                                  <QuizSectionHeader
-                                                    title={subSub.label}
-                                                    placeholder={`Sub-sub-category ${ssi + 1}`}
-                                                    meta={`${subSub.productIds.length} product${subSub.productIds.length === 1 ? "" : "s"}`}
-                                                    color={leafColors[subKey]}
-                                                    expanded={subSubExpanded}
-                                                    onToggle={() => toggleSubSubExpanded(subKey)}
-                                                    onRemove={() => removeQuizSubSub(pi, si, ssi)}
-                                                  />
-                                                  {subSubExpanded && (
-                                                    <div className="space-y-2 border-t border-black/5 p-3">
-                                                      <Input
-                                                        value={subSub.label}
-                                                        onChange={(e) =>
-                                                          updateQuizSubSub(pi, si, ssi, { label: e.target.value })
-                                                        }
-                                                        placeholder="Sub-sub-category title, e.g. টেনশন টাইপ"
-                                                        maxLength={80}
-                                                      />
-                                                      <Input
-                                                        value={subSub.description ?? ""}
-                                                        onChange={(e) =>
-                                                          updateQuizSubSub(pi, si, ssi, {
-                                                            description: e.target.value,
-                                                          })
-                                                        }
-                                                        placeholder="Description (optional)"
-                                                        maxLength={160}
-                                                      />
-
-                                                      <QuizProductPicker
-                                                        assignedIds={subSub.productIds}
-                                                        channelProducts={channelProducts}
-                                                        search={quizSubSubSearch[subKey] ?? ""}
-                                                        onSearchChange={(value) =>
-                                                          setQuizSubSubSearch((prev) => ({
-                                                            ...prev,
-                                                            [subKey]: value,
-                                                          }))
-                                                        }
-                                                        onAdd={(productId) =>
-                                                          addQuizSubSubProduct(pi, si, ssi, productId)
-                                                        }
-                                                        onRemove={(productId) =>
-                                                          removeQuizSubSubProduct(pi, si, ssi, productId)
-                                                        }
-                                                      />
-                                                    </div>
-                                                  )}
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-                                          {subs.length < MAX_QUIZ_SUBS && (
-                                            <button
-                                              type="button"
-                                              onClick={() => addQuizSubSub(pi, si)}
-                                              className="mt-3 inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
-                                            >
-                                              + Add sub-sub-category
-                                            </button>
-                                          )}
-                                        </div>
                                       </div>
                                     )}
                                   </div>
