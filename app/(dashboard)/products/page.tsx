@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api-client";
 import { useChannelScope } from "@/lib/channel-scope-context";
@@ -198,6 +199,25 @@ export default function ProductsPage() {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, categoryFilter, activeChannelId]);
+
+  // The product name/edit links below open the product's own page in a new
+  // tab rather than navigating away from this list — so edits made there
+  // (price, status, stock…) wouldn't otherwise show up here until a manual
+  // reload. Refetching whenever this tab regains focus covers the normal
+  // "edit in one tab, glance back at the list" workflow without needing a
+  // websocket/polling setup for what's still a manually-triggered refresh.
+  useEffect(() => {
+    function refreshIfVisible() {
+      if (document.visibilityState === "visible") loadProducts();
+    }
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    window.addEventListener("focus", refreshIfVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", refreshIfVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Back to page 1 whenever the result set itself could change shape —
   // otherwise a filter narrowing the list could strand the view on a page
@@ -464,8 +484,8 @@ export default function ProductsPage() {
                           </span>
                         )}
                         <div className="max-w-xs">
-                          <button
-                            onClick={() => router.push(`/products/${p.id}`)}
+                          <Link
+                            href={`/products/${p.id}`}
                             className="text-left font-bold text-primary hover:underline"
                           >
                             {p.name}
@@ -475,7 +495,7 @@ export default function ProductsPage() {
                                 ({activeVariants.length} variants)
                               </span>
                             )}
-                          </button>
+                          </Link>
                           <div className="text-sm text-foreground/50">{p.sku}</div>
                         </div>
                       </div>
@@ -553,15 +573,14 @@ export default function ProductsPage() {
                           </button>
                         ) : (
                           <>
-                            <button
-                              type="button"
+                            <Link
+                              href={`/products/${p.id}`}
                               title="Edit"
                               aria-label={`Edit ${p.name}`}
-                              onClick={() => router.push(`/products/${p.id}`)}
                               className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/15 text-foreground/50 hover:bg-black/5 hover:text-foreground"
                             >
                               <PencilIcon className="h-4 w-4" />
-                            </button>
+                            </Link>
                             <button
                               type="button"
                               title="Delete"
