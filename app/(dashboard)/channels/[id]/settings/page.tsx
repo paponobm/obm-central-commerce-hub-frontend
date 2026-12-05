@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -171,6 +171,25 @@ const MAX_COMBO_TIERS = 10;
 const MAX_COMBO_BANNERS = 2;
 const MAX_QUIZ_PROBLEMS = 20;
 const MAX_QUIZ_SUBS = 12;
+
+// Cycled across every leaf category in the Problem tab's tree (a
+// sub-category with no sub-sub-categories of its own, or any
+// sub-sub-category) in reading order, purely so visually similar entries
+// (several generically-named placeholders, say) are easy to tell apart at
+// a glance — not tied to any particular category's identity, so it shifts
+// if one is added/removed higher up the list.
+const LEAF_COLORS = [
+  "#2563eb", // blue
+  "#dc2626", // red
+  "#16a34a", // green
+  "#d97706", // amber
+  "#7c3aed", // violet
+  "#0891b2", // cyan
+  "#db2777", // pink
+  "#65a30d", // lime
+  "#9333ea", // purple
+  "#ea580c", // orange
+];
 
 // Older saves stored trustBadges as plain strings (fixed 4 slots, no icon)
 // or objects without the on/off toggle yet — normalized here so an older
@@ -365,6 +384,67 @@ function QuizProductPicker({
   );
 }
 
+// The Problem tab's collapsible section header — used at all three levels
+// (Problem / Sub-category / Sub-sub-category). Everything starts collapsed
+// (see expandedProblems/expandedSubs/expandedSubSubs below) and opens on
+// click; `color` (only passed for leaf categories — the ones that actually
+// hold products) renders as a left accent bar + dot so similarly-named
+// entries are easy to tell apart without opening each one.
+function QuizSectionHeader({
+  title,
+  placeholder,
+  meta,
+  color,
+  expanded,
+  onToggle,
+  onRemove,
+}: {
+  title: string;
+  placeholder: string;
+  meta: string;
+  color?: string;
+  expanded: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onToggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
+      className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 hover:bg-black/[0.03]"
+      style={color ? { borderLeft: `4px solid ${color}` } : undefined}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span
+          className={`shrink-0 text-xs text-foreground/40 transition-transform ${expanded ? "rotate-90" : ""}`}
+        >
+          ▶
+        </span>
+        {color && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />}
+        <span className="truncate text-sm font-semibold">{title.trim() || placeholder}</span>
+        <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[11px] text-foreground/50">{meta}</span>
+      </div>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove();
+        }}
+        className="shrink-0 rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled hover:bg-status-cancelled/5"
+      >
+        Remove
+      </button>
+    </div>
+  );
+}
+
 export default function ChannelSettingsPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -400,6 +480,15 @@ export default function ChannelSettingsPage() {
   // Sub-sub-categories (one level under a sub-category) — keyed
   // "<problemIndex>:<subIndex>:<subSubIndex>", same reasoning as quizSubSearch.
   const [quizSubSubSearch, setQuizSubSubSearch] = useState<Record<string, string>>({});
+  // Which Problem/Sub-category/Sub-sub-category sections are open — every
+  // existing one starts collapsed (empty sets) so a long-built-out quiz
+  // loads as a scannable list of headers, not a wall of fields; newly added
+  // ones are expanded immediately (see addQuizProblem/addQuizSub/
+  // addQuizSubSub) so there's something to type into right away. Keyed the
+  // same way as quizSubSearch/quizSubSubSearch above.
+  const [expandedProblems, setExpandedProblems] = useState<Set<number>>(new Set());
+  const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set());
+  const [expandedSubSubs, setExpandedSubSubs] = useState<Set<string>>(new Set());
   // Up to MAX_COMBO_BANNERS separate combo promos — shown side by side on
   // larger screens once there are 2 (see the storefront's ComboBanner).
   const [comboBanners, setComboBanners] = useState<ChannelComboBanner[]>([DEFAULT_COMBO_BANNER]);
@@ -703,10 +792,38 @@ export default function ChannelSettingsPage() {
     setCartSuggestionProductIds((prev) => prev.filter((pid) => pid !== productId));
   }
 
+  function toggleProblemExpanded(pi: number) {
+    setExpandedProblems((prev) => {
+      const next = new Set(prev);
+      if (next.has(pi)) next.delete(pi);
+      else next.add(pi);
+      return next;
+    });
+  }
+  function toggleSubExpanded(key: string) {
+    setExpandedSubs((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+  function toggleSubSubExpanded(key: string) {
+    setExpandedSubSubs((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   function addQuizProblem() {
+    if (quizProblems.length >= MAX_QUIZ_PROBLEMS) return;
+    const newIndex = quizProblems.length;
     setQuizProblems((prev) =>
       prev.length >= MAX_QUIZ_PROBLEMS ? prev : [...prev, { label: "", description: "", subs: [] }],
     );
+    setExpandedProblems((prev) => new Set(prev).add(newIndex));
   }
 
   function removeQuizProblem(pi: number) {
@@ -718,6 +835,9 @@ export default function ChannelSettingsPage() {
   }
 
   function addQuizSub(pi: number) {
+    const problem = quizProblems[pi];
+    if (!problem || problem.subs.length >= MAX_QUIZ_SUBS) return;
+    const newIndex = problem.subs.length;
     setQuizProblems((prev) =>
       prev.map((p, i) =>
         i === pi && p.subs.length < MAX_QUIZ_SUBS
@@ -725,6 +845,8 @@ export default function ChannelSettingsPage() {
           : p,
       ),
     );
+    setExpandedSubs((prev) => new Set(prev).add(`${pi}:${newIndex}`));
+    setExpandedProblems((prev) => new Set(prev).add(pi));
   }
 
   function removeQuizSub(pi: number, si: number) {
@@ -770,6 +892,10 @@ export default function ChannelSettingsPage() {
   // under "মাথাব্যথা বা মাইগ্রেন"). Mirrors the sub-category handlers above
   // exactly, just addressed with an extra index.
   function addQuizSubSub(pi: number, si: number) {
+    const sub = quizProblems[pi]?.subs[si];
+    const currentSubs = sub?.subs ?? [];
+    if (!sub || currentSubs.length >= MAX_QUIZ_SUBS) return;
+    const newIndex = currentSubs.length;
     setQuizProblems((prev) =>
       prev.map((p, i) =>
         i === pi
@@ -785,6 +911,8 @@ export default function ChannelSettingsPage() {
           : p,
       ),
     );
+    setExpandedSubSubs((prev) => new Set(prev).add(`${pi}:${si}:${newIndex}`));
+    setExpandedSubs((prev) => new Set(prev).add(`${pi}:${si}`));
   }
 
   function removeQuizSubSub(pi: number, si: number, ssi: number) {
@@ -1397,6 +1525,29 @@ export default function ChannelSettingsPage() {
     setActiveChannelId(channel.id);
     router.push("/");
   }
+
+  // Maps "<pi>:<si>" or "<pi>:<si>:<ssi>" → a color, one per leaf category
+  // (a sub-category with no sub-sub-categories, or any sub-sub-category) in
+  // depth-first reading order. Recomputed whenever the tree's shape changes.
+  const leafColors = useMemo(() => {
+    const map: Record<string, string> = {};
+    let idx = 0;
+    quizProblems.forEach((problem, pi) => {
+      problem.subs.forEach((sub, si) => {
+        const subSubs = sub.subs ?? [];
+        if (subSubs.length === 0) {
+          map[`${pi}:${si}`] = LEAF_COLORS[idx % LEAF_COLORS.length];
+          idx++;
+        } else {
+          subSubs.forEach((_, ssi) => {
+            map[`${pi}:${si}:${ssi}`] = LEAF_COLORS[idx % LEAF_COLORS.length];
+            idx++;
+          });
+        }
+      });
+    });
+    return map;
+  }, [quizProblems]);
 
   return (
     <div>
@@ -2356,157 +2507,185 @@ export default function ChannelSettingsPage() {
                   published to this storefront can be added.
                 </p>
 
-                {quizProblems.map((problem, pi) => (
-                  <div key={pi} className="rounded-lg border border-black/10 p-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <Label className="!mb-0">Problem {pi + 1}</Label>
-                      <button
-                        type="button"
-                        onClick={() => removeQuizProblem(pi)}
-                        className="rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <div className="space-y-2">
-                      <div>
-                        <Label>Category name</Label>
-                        <Input
-                          value={problem.label}
-                          onChange={(e) => updateQuizProblem(pi, { label: e.target.value })}
-                          placeholder="e.g. ব্যথা"
-                          maxLength={80}
-                        />
-                      </div>
-                      <div>
-                        <Label>Description</Label>
-                        <Input
-                          value={problem.description ?? ""}
-                          onChange={(e) => updateQuizProblem(pi, { description: e.target.value })}
-                          placeholder="e.g. মাথা, ঘাড়, কোমর, জয়েন্ট"
-                          maxLength={160}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mt-3 border-t border-black/5 pt-3">
-                      <Label>Sub-categories</Label>
-                      <div className="space-y-3">
-                        {problem.subs.map((sub, si) => {
-                          const key = `${pi}:${si}`;
-                          const subs = sub.subs ?? [];
-                          return (
-                            <div key={si} className="rounded-lg border border-black/10 p-3">
-                              <div className="mb-2 flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-foreground/50">Sub-category {si + 1}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => removeQuizSub(pi, si)}
-                                  className="rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
-                                >
-                                  Remove
-                                </button>
-                              </div>
-                              <div className="space-y-2">
-                                <Input
-                                  value={sub.label}
-                                  onChange={(e) => updateQuizSub(pi, si, { label: e.target.value })}
-                                  placeholder="Sub-category title, e.g. মাথাব্যথা বা মাইগ্রেন"
-                                  maxLength={80}
-                                />
-                                <Input
-                                  value={sub.description ?? ""}
-                                  onChange={(e) => updateQuizSub(pi, si, { description: e.target.value })}
-                                  placeholder="Description (optional)"
-                                  maxLength={160}
-                                />
-                              </div>
-
-                              <QuizProductPicker
-                                assignedIds={sub.productIds}
-                                channelProducts={channelProducts}
-                                search={quizSubSearch[key] ?? ""}
-                                onSearchChange={(value) => setQuizSubSearch((prev) => ({ ...prev, [key]: value }))}
-                                onAdd={(productId) => addQuizSubProduct(pi, si, productId)}
-                                onRemove={(productId) => removeQuizSubProduct(pi, si, productId)}
+                {quizProblems.map((problem, pi) => {
+                  const problemExpanded = expandedProblems.has(pi);
+                  return (
+                    <div key={pi} className="overflow-hidden rounded-lg border border-black/10">
+                      <QuizSectionHeader
+                        title={problem.label}
+                        placeholder={`Problem ${pi + 1}`}
+                        meta={`${problem.subs.length} sub-categor${problem.subs.length === 1 ? "y" : "ies"}`}
+                        expanded={problemExpanded}
+                        onToggle={() => toggleProblemExpanded(pi)}
+                        onRemove={() => removeQuizProblem(pi)}
+                      />
+                      {problemExpanded && (
+                        <div className="space-y-3 border-t border-black/5 p-3">
+                          <div className="space-y-2">
+                            <div>
+                              <Label>Category name</Label>
+                              <Input
+                                value={problem.label}
+                                onChange={(e) => updateQuizProblem(pi, { label: e.target.value })}
+                                placeholder="e.g. ব্যথা"
+                                maxLength={80}
                               />
+                            </div>
+                            <div>
+                              <Label>Description</Label>
+                              <Input
+                                value={problem.description ?? ""}
+                                onChange={(e) => updateQuizProblem(pi, { description: e.target.value })}
+                                placeholder="e.g. মাথা, ঘাড়, কোমর, জয়েন্ট"
+                                maxLength={160}
+                              />
+                            </div>
+                          </div>
 
-                              <div className="mt-3 border-t border-black/5 pt-3">
-                                <Label>Sub-sub-categories</Label>
-                                <div className="space-y-3">
-                                  {subs.map((subSub, ssi) => {
-                                    const subKey = `${pi}:${si}:${ssi}`;
-                                    return (
-                                      <div key={ssi} className="rounded-lg border border-black/10 bg-black/[0.02] p-3">
-                                        <div className="mb-2 flex items-center justify-between gap-2">
-                                          <span className="text-xs font-semibold text-foreground/50">
-                                            Sub-sub-category {ssi + 1}
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick={() => removeQuizSubSub(pi, si, ssi)}
-                                            className="rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
-                                          >
-                                            Remove
-                                          </button>
-                                        </div>
-                                        <div className="space-y-2">
-                                          <Input
-                                            value={subSub.label}
-                                            onChange={(e) => updateQuizSubSub(pi, si, ssi, { label: e.target.value })}
-                                            placeholder="Sub-sub-category title, e.g. টেনশন টাইপ"
-                                            maxLength={80}
-                                          />
-                                          <Input
-                                            value={subSub.description ?? ""}
-                                            onChange={(e) =>
-                                              updateQuizSubSub(pi, si, ssi, { description: e.target.value })
-                                            }
-                                            placeholder="Description (optional)"
-                                            maxLength={160}
-                                          />
-                                        </div>
+                          <div className="border-t border-black/5 pt-3">
+                            <Label>Sub-categories</Label>
+                            <div className="space-y-2">
+                              {problem.subs.map((sub, si) => {
+                                const key = `${pi}:${si}`;
+                                const subs = sub.subs ?? [];
+                                const isLeaf = subs.length === 0;
+                                const subExpanded = expandedSubs.has(key);
+                                return (
+                                  <div key={si} className="overflow-hidden rounded-lg border border-black/10">
+                                    <QuizSectionHeader
+                                      title={sub.label}
+                                      placeholder={`Sub-category ${si + 1}`}
+                                      meta={
+                                        isLeaf
+                                          ? `${sub.productIds.length} product${sub.productIds.length === 1 ? "" : "s"}`
+                                          : `${subs.length} sub-sub-categor${subs.length === 1 ? "y" : "ies"}`
+                                      }
+                                      color={isLeaf ? leafColors[key] : undefined}
+                                      expanded={subExpanded}
+                                      onToggle={() => toggleSubExpanded(key)}
+                                      onRemove={() => removeQuizSub(pi, si)}
+                                    />
+                                    {subExpanded && (
+                                      <div className="space-y-2 border-t border-black/5 p-3">
+                                        <Input
+                                          value={sub.label}
+                                          onChange={(e) => updateQuizSub(pi, si, { label: e.target.value })}
+                                          placeholder="Sub-category title, e.g. মাথাব্যথা বা মাইগ্রেন"
+                                          maxLength={80}
+                                        />
+                                        <Input
+                                          value={sub.description ?? ""}
+                                          onChange={(e) => updateQuizSub(pi, si, { description: e.target.value })}
+                                          placeholder="Description (optional)"
+                                          maxLength={160}
+                                        />
 
                                         <QuizProductPicker
-                                          assignedIds={subSub.productIds}
+                                          assignedIds={sub.productIds}
                                           channelProducts={channelProducts}
-                                          search={quizSubSubSearch[subKey] ?? ""}
+                                          search={quizSubSearch[key] ?? ""}
                                           onSearchChange={(value) =>
-                                            setQuizSubSubSearch((prev) => ({ ...prev, [subKey]: value }))
+                                            setQuizSubSearch((prev) => ({ ...prev, [key]: value }))
                                           }
-                                          onAdd={(productId) => addQuizSubSubProduct(pi, si, ssi, productId)}
-                                          onRemove={(productId) => removeQuizSubSubProduct(pi, si, ssi, productId)}
+                                          onAdd={(productId) => addQuizSubProduct(pi, si, productId)}
+                                          onRemove={(productId) => removeQuizSubProduct(pi, si, productId)}
                                         />
+
+                                        <div className="border-t border-black/5 pt-3">
+                                          <Label>Sub-sub-categories</Label>
+                                          <div className="space-y-2">
+                                            {subs.map((subSub, ssi) => {
+                                              const subKey = `${pi}:${si}:${ssi}`;
+                                              const subSubExpanded = expandedSubSubs.has(subKey);
+                                              return (
+                                                <div
+                                                  key={ssi}
+                                                  className="overflow-hidden rounded-lg border border-black/10 bg-black/[0.02]"
+                                                >
+                                                  <QuizSectionHeader
+                                                    title={subSub.label}
+                                                    placeholder={`Sub-sub-category ${ssi + 1}`}
+                                                    meta={`${subSub.productIds.length} product${subSub.productIds.length === 1 ? "" : "s"}`}
+                                                    color={leafColors[subKey]}
+                                                    expanded={subSubExpanded}
+                                                    onToggle={() => toggleSubSubExpanded(subKey)}
+                                                    onRemove={() => removeQuizSubSub(pi, si, ssi)}
+                                                  />
+                                                  {subSubExpanded && (
+                                                    <div className="space-y-2 border-t border-black/5 p-3">
+                                                      <Input
+                                                        value={subSub.label}
+                                                        onChange={(e) =>
+                                                          updateQuizSubSub(pi, si, ssi, { label: e.target.value })
+                                                        }
+                                                        placeholder="Sub-sub-category title, e.g. টেনশন টাইপ"
+                                                        maxLength={80}
+                                                      />
+                                                      <Input
+                                                        value={subSub.description ?? ""}
+                                                        onChange={(e) =>
+                                                          updateQuizSubSub(pi, si, ssi, {
+                                                            description: e.target.value,
+                                                          })
+                                                        }
+                                                        placeholder="Description (optional)"
+                                                        maxLength={160}
+                                                      />
+
+                                                      <QuizProductPicker
+                                                        assignedIds={subSub.productIds}
+                                                        channelProducts={channelProducts}
+                                                        search={quizSubSubSearch[subKey] ?? ""}
+                                                        onSearchChange={(value) =>
+                                                          setQuizSubSubSearch((prev) => ({
+                                                            ...prev,
+                                                            [subKey]: value,
+                                                          }))
+                                                        }
+                                                        onAdd={(productId) =>
+                                                          addQuizSubSubProduct(pi, si, ssi, productId)
+                                                        }
+                                                        onRemove={(productId) =>
+                                                          removeQuizSubSubProduct(pi, si, ssi, productId)
+                                                        }
+                                                      />
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                          {subs.length < MAX_QUIZ_SUBS && (
+                                            <button
+                                              type="button"
+                                              onClick={() => addQuizSubSub(pi, si)}
+                                              className="mt-3 inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
+                                            >
+                                              + Add sub-sub-category
+                                            </button>
+                                          )}
+                                        </div>
                                       </div>
-                                    );
-                                  })}
-                                </div>
-                                {subs.length < MAX_QUIZ_SUBS && (
-                                  <button
-                                    type="button"
-                                    onClick={() => addQuizSubSub(pi, si)}
-                                    className="mt-3 inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
-                                  >
-                                    + Add sub-sub-category
-                                  </button>
-                                )}
-                              </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
-                          );
-                        })}
-                      </div>
-                      {problem.subs.length < MAX_QUIZ_SUBS && (
-                        <button
-                          type="button"
-                          onClick={() => addQuizSub(pi)}
-                          className="mt-3 inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
-                        >
-                          + Add sub-category
-                        </button>
+                            {problem.subs.length < MAX_QUIZ_SUBS && (
+                              <button
+                                type="button"
+                                onClick={() => addQuizSub(pi)}
+                                className="mt-3 inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
+                              >
+                                + Add sub-category
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {quizProblems.length < MAX_QUIZ_PROBLEMS && (
                   <button
