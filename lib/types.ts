@@ -180,8 +180,11 @@ export interface ChannelReview {
 
 export interface ChannelHealthTip {
   title: string;
-  // A real, shared Category's id — resolved to a name/color live by the
+  // Real, shared Category ids — each resolved to a name/color live by the
   // storefront, so this never points at a stale/dead category.
+  categoryIds?: string[];
+  // Old single-category records saved before multi-select — read as a
+  // 1-element categoryIds on load, never written anymore.
   categoryId?: string;
   readMinutes?: number;
   // The detail page's intro paragraph and numbered point list — order here

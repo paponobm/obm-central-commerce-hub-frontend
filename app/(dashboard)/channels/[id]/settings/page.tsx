@@ -8,6 +8,7 @@ import { api, ApiError } from "@/lib/api-client";
 import { useChannelScope } from "@/lib/channel-scope-context";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Pill } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -78,7 +79,7 @@ const EMPTY_REVIEW: ReviewForm = {
 
 interface HealthTipForm {
   title: string;
-  categoryId: string;
+  categoryIds: string[];
   readMinutes: string;
   description: string;
   points: string[];
@@ -88,7 +89,7 @@ interface HealthTipForm {
 
 const EMPTY_HEALTH_TIP: HealthTipForm = {
   title: "",
-  categoryId: "",
+  categoryIds: [],
   readMinutes: "3",
   description: "",
   points: [],
@@ -311,6 +312,8 @@ function QuizProductPicker({
   isPersonaChecked,
   onTogglePersona,
   personaColorFor,
+  label,
+  caption,
 }: {
   assignedIds: string[];
   channelProducts: Product[];
@@ -326,6 +329,12 @@ function QuizProductPicker({
   isPersonaChecked?: (productId: string, persona: string) => boolean;
   onTogglePersona?: (productId: string, persona: string, checked: boolean) => void;
   personaColorFor?: (persona: string) => string | undefined;
+  // Both default to the Problem tab's own wording — overridable so other
+  // callers (e.g. Health Tips' "Suggested products") can reuse this same
+  // thumbnail+search picker under their own heading/explanation instead of
+  // duplicating it.
+  label?: string;
+  caption?: string;
 }) {
   const [open, setOpen] = useState(false);
   const assigned = assignedIds
@@ -338,7 +347,8 @@ function QuizProductPicker({
 
   return (
     <div className="mt-2">
-      <Label>Products</Label>
+      <Label>{label ?? "Products"}</Label>
+      {caption && <p className="mb-1.5 text-xs text-foreground/50">{caption}</p>}
       {personas && (
         <p className="mb-1.5 text-xs text-foreground/50">
           Optional: tick কার জন্য? (who&rsquo;s it for) next to a product — a product can be ticked for more than
@@ -449,6 +459,7 @@ function QuizSectionHeader({
   placeholder,
   meta,
   color,
+  rowBg,
   expanded,
   onToggle,
   onRemove,
@@ -457,6 +468,10 @@ function QuizSectionHeader({
   placeholder: string;
   meta: string;
   color?: string;
+  // Full-width background on the header row itself — distinguishes a
+  // Problem category's row from a Sub-category's row at a glance (the two
+  // levels otherwise look identical once both are collapsed).
+  rowBg?: string;
   expanded: boolean;
   onToggle: () => void;
   onRemove: () => void;
@@ -472,7 +487,7 @@ function QuizSectionHeader({
           onToggle();
         }
       }}
-      className="flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 hover:bg-black/[0.03]"
+      className={`flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 hover:brightness-95 ${rowBg ?? ""}`}
       style={color ? { borderLeft: `4px solid ${color}` } : undefined}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -541,6 +556,21 @@ export default function ChannelSettingsPage() {
   // its fields (the checkbox itself is the expand/collapse control).
   const [expandedProblems, setExpandedProblems] = useState<Set<number>>(new Set());
   const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set());
+  // A Problem/Sub-category "Remove" click asks for confirmation first
+  // instead of deleting immediately — it drops every product/sub-sub-
+  // category tagging nested under it, which isn't undoable (short of
+  // reloading without saving), so one stray click shouldn't lose all that.
+  const [quizRemoveConfirm, setQuizRemoveConfirm] = useState<
+    { kind: "problem"; pi: number; label: string } | { kind: "sub"; pi: number; si: number; label: string } | null
+  >(null);
+  // Health Tips get the same collapsed-by-default header + confirm-before-
+  // remove treatment as Problem/Sub-category above, for the same reason —
+  // each tip has enough fields (description, points, products) that an
+  // all-expanded list is unwieldy, and removing one isn't undoable.
+  const [expandedHealthTips, setExpandedHealthTips] = useState<Set<number>>(new Set());
+  const [healthTipRemoveConfirm, setHealthTipRemoveConfirm] = useState<{ index: number; label: string } | null>(
+    null,
+  );
   // Up to MAX_COMBO_BANNERS separate combo promos — shown side by side on
   // larger screens once there are 2 (see the storefront's ComboBanner).
   const [comboBanners, setComboBanners] = useState<ChannelComboBanner[]>([DEFAULT_COMBO_BANNER]);
@@ -674,7 +704,7 @@ export default function ChannelSettingsPage() {
     setHealthTips(
       (channel.themeConfig?.healthTips ?? []).map((t) => ({
         title: t.title,
-        categoryId: t.categoryId ?? "",
+        categoryIds: t.categoryIds ?? (t.categoryId ? [t.categoryId] : []),
         readMinutes: t.readMinutes !== undefined ? String(t.readMinutes) : "",
         description: t.description ?? "",
         points: t.points ?? [],
@@ -852,6 +882,14 @@ export default function ChannelSettingsPage() {
       return next;
     });
   }
+  function toggleHealthTipExpanded(index: number) {
+    setExpandedHealthTips((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  }
   function toggleSubExpanded(key: string) {
     setExpandedSubs((prev) => {
       const next = new Set(prev);
@@ -1011,6 +1049,22 @@ export default function ChannelSettingsPage() {
   }
   function updateHealthTip(index: number, patch: Partial<HealthTipForm>) {
     setHealthTips((prev) => prev.map((t, i) => (i === index ? { ...t, ...patch } : t)));
+  }
+  function toggleHealthTipCategory(index: number, categoryId: string, checked: boolean) {
+    setHealthTips((prev) =>
+      prev.map((t, i) =>
+        i === index
+          ? {
+              ...t,
+              categoryIds: checked
+                ? t.categoryIds.includes(categoryId)
+                  ? t.categoryIds
+                  : [...t.categoryIds, categoryId]
+                : t.categoryIds.filter((id) => id !== categoryId),
+            }
+          : t,
+      ),
+    );
   }
 
   function addHealthTipPoint(index: number) {
@@ -1419,7 +1473,7 @@ export default function ChannelSettingsPage() {
         .filter((t) => t.title.trim())
         .map((t) => ({
           title: t.title.trim(),
-          categoryId: t.categoryId || undefined,
+          categoryIds: t.categoryIds.length ? t.categoryIds : undefined,
           readMinutes: t.readMinutes ? Number(t.readMinutes) : undefined,
           description: t.description.trim() || undefined,
           points: t.points.map((p) => p.trim()).filter(Boolean),
@@ -2512,14 +2566,17 @@ export default function ChannelSettingsPage() {
                 {quizProblems.map((problem, pi) => {
                   const problemExpanded = expandedProblems.has(pi);
                   return (
-                    <div key={pi} className="overflow-hidden rounded-lg border border-black/10">
+                    <div key={pi} className="overflow-hidden rounded-lg border border-black/10 bg-black/[0.02]">
                       <QuizSectionHeader
                         title={problem.label}
                         placeholder={`Problem ${pi + 1}`}
                         meta={`${problem.subs.length} sub-categor${problem.subs.length === 1 ? "y" : "ies"}`}
+                        rowBg="bg-amber-100"
                         expanded={problemExpanded}
                         onToggle={() => toggleProblemExpanded(pi)}
-                        onRemove={() => removeQuizProblem(pi)}
+                        onRemove={() =>
+                          setQuizRemoveConfirm({ kind: "problem", pi, label: problem.label || `Problem ${pi + 1}` })
+                        }
                       />
                       {problemExpanded && (
                         <div className="space-y-3 border-t border-black/5 p-3">
@@ -2553,7 +2610,7 @@ export default function ChannelSettingsPage() {
                                 const isLeaf = subs.length === 0;
                                 const subExpanded = expandedSubs.has(key);
                                 return (
-                                  <div key={si} className="overflow-hidden rounded-lg border border-black/10">
+                                  <div key={si} className="overflow-hidden rounded-lg border border-black/10 bg-white">
                                     <QuizSectionHeader
                                       title={sub.label}
                                       placeholder={`Sub-category ${si + 1}`}
@@ -2563,9 +2620,17 @@ export default function ChannelSettingsPage() {
                                           : `${subs.length} of ${QUIZ_SUBSUB_PERSONAS.length} audiences`
                                       }
                                       color={isLeaf ? leafColors[key] : undefined}
+                                      rowBg="bg-sky-100"
                                       expanded={subExpanded}
                                       onToggle={() => toggleSubExpanded(key)}
-                                      onRemove={() => removeQuizSub(pi, si)}
+                                      onRemove={() =>
+                                        setQuizRemoveConfirm({
+                                          kind: "sub",
+                                          pi,
+                                          si,
+                                          label: sub.label || `Sub-category ${si + 1}`,
+                                        })
+                                      }
                                     />
                                     {subExpanded && (
                                       <div className="space-y-2 border-t border-black/5 p-3">
@@ -2761,29 +2826,62 @@ export default function ChannelSettingsPage() {
                 {healthTips.length === 0 && (
                   <p className="text-xs text-foreground/50">No health tips added yet.</p>
                 )}
-                {healthTips.map((tip, index) => (
+                {healthTips.map((tip, index) => {
+                  const tipExpanded = expandedHealthTips.has(index);
+                  return (
                   <div
                     key={index}
-                    className={`rounded-lg border border-black/10 p-3 ${tip.enabled ? "" : "opacity-50"}`}
+                    className={`overflow-hidden rounded-lg border border-black/10 ${tip.enabled ? "" : "opacity-50"}`}
                   >
-                    <div className="mb-2 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span title={tip.enabled ? "On — shown on storefront" : "Off — hidden from storefront"}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => toggleHealthTipExpanded(index)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          toggleHealthTipExpanded(index);
+                        }
+                      }}
+                      className={`flex cursor-pointer select-none items-center justify-between gap-2 px-3 py-2.5 hover:brightness-95 ${
+                        index % 2 === 0 ? "bg-amber-100" : "bg-sky-100"
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`shrink-0 text-xs text-foreground/40 transition-transform ${tipExpanded ? "rotate-90" : ""}`}
+                        >
+                          ▶
+                        </span>
+                        <span
+                          onClick={(e) => e.stopPropagation()}
+                          title={tip.enabled ? "On — shown on storefront" : "Off — hidden from storefront"}
+                        >
                           <Switch
                             checked={tip.enabled}
                             onChange={() => updateHealthTip(index, { enabled: !tip.enabled })}
                           />
                         </span>
-                        <Label className="!mb-0">Tip {index + 1}</Label>
+                        <span className="truncate text-sm font-semibold">{tip.title.trim() || `Tip ${index + 1}`}</span>
+                        {tip.categoryIds.length > 0 && (
+                          <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[11px] text-foreground/50">
+                            {tip.categoryIds.length} categor{tip.categoryIds.length === 1 ? "y" : "ies"}
+                          </span>
+                        )}
                       </div>
                       <button
                         type="button"
-                        onClick={() => removeHealthTip(index)}
-                        className="rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHealthTipRemoveConfirm({ index, label: tip.title.trim() || `Tip ${index + 1}` });
+                        }}
+                        className="shrink-0 rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled hover:bg-status-cancelled/5"
                       >
                         Remove
                       </button>
                     </div>
+                    {tipExpanded && (
+                    <div className="space-y-3 border-t border-black/5 p-3">
                     <div>
                       <Label className="!text-sm">Title</Label>
                       <Input
@@ -2796,19 +2894,30 @@ export default function ChannelSettingsPage() {
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3">
                       <div>
-                        <Label className="!text-sm">Category (optional)</Label>
-                        <Select
-                          value={tip.categoryId}
-                          onChange={(e) => updateHealthTip(index, { categoryId: e.target.value })}
-                          className="w-full text-sm"
-                        >
-                          <option value="">None</option>
+                        <Label className="!text-sm">Categories (optional)</Label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(allCategories ?? []).length === 0 && (
+                            <span className="text-xs text-foreground/50">No categories published yet.</span>
+                          )}
                           {(allCategories ?? []).map((c) => (
-                            <option key={c.id} value={c.id}>
+                            <label
+                              key={c.id}
+                              className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs ${
+                                tip.categoryIds.includes(c.id)
+                                  ? "border-primary bg-primary/10 text-primary"
+                                  : "border-black/10 text-foreground/70"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={tip.categoryIds.includes(c.id)}
+                                onChange={(e) => toggleHealthTipCategory(index, c.id, e.target.checked)}
+                                className="mr-1"
+                              />
                               {c.name}
-                            </option>
+                            </label>
                           ))}
-                        </Select>
+                        </div>
                       </div>
                       <div>
                         <Label className="!text-sm">Read time (minutes)</Label>
@@ -2869,97 +2978,21 @@ export default function ChannelSettingsPage() {
                         </button>
                       )}
                     </div>
-                    <div className="mt-3">
-                      <Label className="!text-sm">Suggested products</Label>
-                      <p className="mb-2 text-xs text-foreground/50">
-                        Shown on the detail page&rsquo;s &ldquo;এই সমস্যায় কাজে লাগবে&rdquo; row. Leave empty to
-                        fall back to real products from the category above.
-                      </p>
-                      {(() => {
-                        const search = healthTipSearch[index] ?? "";
-                        const matches = search.trim()
-                          ? channelProducts
-                              .filter(
-                                (p) =>
-                                  !tip.productIds.includes(p.id) &&
-                                  p.name.toLowerCase().includes(search.trim().toLowerCase()),
-                              )
-                              .slice(0, 8)
-                          : [];
-                        const assigned = tip.productIds
-                          .map((id) => channelProducts.find((p) => p.id === id))
-                          .filter((p): p is Product => !!p);
-                        return (
-                          <>
-                            {assigned.length === 0 ? (
-                              <p className="text-xs text-foreground/50">No products selected yet.</p>
-                            ) : (
-                              <div className="space-y-1.5">
-                                {assigned.map((p) => (
-                                  <div
-                                    key={p.id}
-                                    className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5"
-                                  >
-                                    <span className="flex-1 text-sm">
-                                      {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => removeHealthTipProduct(index, p.id)}
-                                      className="shrink-0 rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
-                                      title="Remove"
-                                    >
-                                      ✕
-                                    </button>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            {channelProducts.length > 0 && (
-                              <div className="mt-2">
-                                <Input
-                                  value={search}
-                                  onChange={(e) =>
-                                    setHealthTipSearch((prev) => ({ ...prev, [index]: e.target.value }))
-                                  }
-                                  placeholder="Search this storefront's products by name…"
-                                  className="w-full text-sm"
-                                />
-                                {search.trim() &&
-                                  (matches.length > 0 ? (
-                                    <div className="mt-2 space-y-1.5">
-                                      {matches.map((p) => (
-                                        <div
-                                          key={p.id}
-                                          className="flex items-center gap-2 rounded-lg border border-black/10 px-2.5 py-1.5"
-                                        >
-                                          <span className="flex-1 text-sm">
-                                            {p.name} <span className="text-xs text-foreground/40">({p.sku})</span>
-                                          </span>
-                                          <Button
-                                            type="button"
-                                            variant="secondary"
-                                            onClick={() => {
-                                              addHealthTipProduct(index, p.id);
-                                              setHealthTipSearch((prev) => ({ ...prev, [index]: "" }));
-                                            }}
-                                          >
-                                            + Add
-                                          </Button>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <p className="mt-2 text-xs text-foreground/50">No matching products.</p>
-                                  ))}
-                              </div>
-                            )}
-                          </>
-                        );
-                      })()}
+                    <QuizProductPicker
+                      assignedIds={tip.productIds}
+                      channelProducts={channelProducts}
+                      search={healthTipSearch[index] ?? ""}
+                      onSearchChange={(value) => setHealthTipSearch((prev) => ({ ...prev, [index]: value }))}
+                      onAdd={(productId) => addHealthTipProduct(index, productId)}
+                      onRemove={(productId) => removeHealthTipProduct(index, productId)}
+                      label="Suggested products"
+                      caption="Shown on the detail page's “এই সমস্যায় কাজে লাগবে” row. Leave empty to fall back to real products from the category above."
+                    />
                     </div>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
                 <button
                   type="button"
                   onClick={addHealthTip}
@@ -3582,6 +3615,68 @@ export default function ChannelSettingsPage() {
           </div>,
           document.body,
         )}
+
+      <Modal
+        open={quizRemoveConfirm !== null}
+        onClose={() => setQuizRemoveConfirm(null)}
+        title={quizRemoveConfirm?.kind === "problem" ? "Remove this problem category?" : "Remove this sub-category?"}
+      >
+        <p className="text-sm text-foreground/70">
+          {quizRemoveConfirm?.kind === "problem" ? (
+            <>
+              This removes <strong>{quizRemoveConfirm.label}</strong> and every sub-category, audience tag, and
+              product list under it from the quiz. This can&rsquo;t be undone once saved.
+            </>
+          ) : (
+            <>
+              This removes <strong>{quizRemoveConfirm?.label}</strong> and every audience tag and product list under
+              it from the quiz. This can&rsquo;t be undone once saved.
+            </>
+          )}
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => setQuizRemoveConfirm(null)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            onClick={() => {
+              if (quizRemoveConfirm?.kind === "problem") removeQuizProblem(quizRemoveConfirm.pi);
+              else if (quizRemoveConfirm?.kind === "sub") removeQuizSub(quizRemoveConfirm.pi, quizRemoveConfirm.si);
+              setQuizRemoveConfirm(null);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={healthTipRemoveConfirm !== null}
+        onClose={() => setHealthTipRemoveConfirm(null)}
+        title="Remove this health tip?"
+      >
+        <p className="text-sm text-foreground/70">
+          This removes <strong>{healthTipRemoveConfirm?.label}</strong> and everything under it (description,
+          points, suggested products) from the storefront. This can&rsquo;t be undone once saved.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => setHealthTipRemoveConfirm(null)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            onClick={() => {
+              if (healthTipRemoveConfirm) removeHealthTip(healthTipRemoveConfirm.index);
+              setHealthTipRemoveConfirm(null);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }
