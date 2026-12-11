@@ -263,6 +263,9 @@ export interface ChannelCoupon {
 export interface ChannelThemeConfig {
   heroCoupon?: ChannelHeroCoupon;
   heroSlides?: ChannelHeroSlide[];
+  // Missing (saved before this toggle existed) means on — every channel
+  // that already had a banner keeps showing it.
+  heroBannerEnabled?: boolean;
   trustBadges?: ChannelTrustBadge[];
   categorySlugs?: string[];
   comboBanners?: ChannelComboBanner[];

@@ -528,10 +528,18 @@ export default function ChannelSettingsPage() {
   const [logoUrl, setLogoUrl] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [heroSlides, setHeroSlides] = useState<SlideForm[]>([]);
+  const [heroBannerEnabled, setHeroBannerEnabled] = useState(true);
   const [trustBadges, setTrustBadges] = useState<ChannelTrustBadge[]>(DEFAULT_TRUST_BADGES);
   // null = "no restriction saved yet" — every category counts as included,
   // same as the storefront's own fallback when categorySlugs is unset.
   const [categorySlugs, setCategorySlugs] = useState<string[] | null>(null);
+  // Tracks whether this page's own reorder/add-back controls actually
+  // touched categorySlugs during this visit — unpublishing now happens on
+  // the Categories page, which can run concurrently (another tab, or just
+  // moments earlier) and already wrote its own categorySlugs to the server.
+  // Only sending ours back when WE changed it keeps an untouched save here
+  // (e.g. just editing the hero banner) from silently reverting that.
+  const [categoriesDirty, setCategoriesDirty] = useState(false);
   // Cart Suggestions — the storefront cart drawer's "Suggested Products for
   // you" row: selected products (order = display order), same shape as
   // Flash Sale but no enabled flag/countdown (see cartSuggestions.dto.ts).
@@ -661,6 +669,16 @@ export default function ChannelSettingsPage() {
     setMounted(true);
   }, []);
 
+  // The channel list lives in ChannelScopeContext and is only loaded once
+  // (at login) or after this page's own save — so another page's edit (e.g.
+  // unpublishing a category from the Categories page) wouldn't otherwise show
+  // up here until something else happened to trigger a reload. Refreshing on
+  // every visit to this page keeps it in sync with changes made elsewhere.
+  useEffect(() => {
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
   useEffect(() => {
     if (!channel) return;
     setName(channel.name);
@@ -669,8 +687,12 @@ export default function ChannelSettingsPage() {
     setLogoUrl(channel.logoUrl ?? "");
     setIsActive(channel.isActive);
     setHeroSlides((channel.themeConfig?.heroSlides ?? []).map(toSlideForm));
+    // Missing (saved before the toggle existed) defaults to on — every
+    // channel that already had a banner keeps showing it.
+    setHeroBannerEnabled(channel.themeConfig?.heroBannerEnabled ?? true);
     setTrustBadges(normalizeTrustBadges(channel.themeConfig?.trustBadges));
     setCategorySlugs(channel.themeConfig?.categorySlugs ?? null);
+    setCategoriesDirty(false);
     setCartSuggestionProductIds(channel.themeConfig?.cartSuggestions?.productIds ?? []);
     setQuizProblems(channel.themeConfig?.quizProblems ?? []);
     const savedCombos = channel.themeConfig?.comboBanners;
@@ -1306,6 +1328,7 @@ export default function ChannelSettingsPage() {
   // storefront's display order (see the backend's getCategories), so this
   // is what the numbering on each row reflects.
   function moveCategoryOrder(slug: string, dir: -1 | 1) {
+    setCategoriesDirty(true);
     setCategorySlugs((prev) => {
       const base = prev ?? (allCategories ?? []).map((c) => c.slug);
       const index = base.indexOf(slug);
@@ -1321,6 +1344,7 @@ export default function ChannelSettingsPage() {
   // between its old and new spot shifts down/up by one, unlike the ▲/▼
   // buttons above which only ever swap one adjacent pair.
   function moveCategoryToPosition(slug: string, position: number) {
+    setCategoriesDirty(true);
     setCategorySlugs((prev) => {
       const base = prev ?? (allCategories ?? []).map((c) => c.slug);
       const from = base.indexOf(slug);
@@ -1340,6 +1364,7 @@ export default function ChannelSettingsPage() {
   // accidentally unpublish something. It's added at the end of the current
   // order; drag/reorder it from there like any other row.
   function addExistingCategory(slug: string) {
+    setCategoriesDirty(true);
     setCategorySlugs((prev) => {
       const base = prev ?? (allCategories ?? []).map((c) => c.slug);
       return base.includes(slug) ? base : [...base, slug];
@@ -1408,6 +1433,7 @@ export default function ChannelSettingsPage() {
             }
           : {}),
       }));
+      themeConfig.heroBannerEnabled = heroBannerEnabled;
       // Always included (even if it's just the defaults) so the admin
       // always knows exactly what's live, same reasoning as heroSlides above.
       // Blank-text rows are dropped rather than saved as empty pills; off
@@ -1415,9 +1441,12 @@ export default function ChannelSettingsPage() {
       themeConfig.trustBadges = trustBadges
         .filter((b) => b.text.trim())
         .map((b) => ({ text: b.text.trim(), icon: b.icon, enabled: b.enabled }));
-      // Flattens the "no restriction yet" default into an explicit saved
-      // list, same reasoning as heroSlides/trustBadges above.
-      themeConfig.categorySlugs = activeCategorySlugs;
+      // Only sent if this page's own reorder/add-back controls were used —
+      // see categoriesDirty's declaration above. Otherwise this key is left
+      // out of the payload entirely so ChannelsService.update's merge keeps
+      // whatever the Categories page (the real owner of publish/unpublish)
+      // last wrote, instead of this page's possibly-stale snapshot of it.
+      if (categoriesDirty) themeConfig.categorySlugs = activeCategorySlugs;
       themeConfig.cartSuggestions = { productIds: cartSuggestionProductIds };
       themeConfig.quizProblems = quizProblems
         .filter((p) => p.label.trim())
@@ -1710,7 +1739,12 @@ export default function ChannelSettingsPage() {
                 </div>
 
                 <div className="rounded-lg border border-black/10 p-3">
-                  <Label>Banner (hero slideshow)</Label>
+                  <div className="mb-1 flex items-center gap-2">
+                    <span title={heroBannerEnabled ? "On — shown on storefront" : "Off — hidden from storefront"}>
+                      <Switch checked={heroBannerEnabled} onChange={() => setHeroBannerEnabled((v) => !v)} />
+                    </span>
+                    <Label className="!mb-0">Banner (hero slideshow)</Label>
+                  </div>
                   <p className="mb-3 text-xs text-foreground/50">
                     Up to 8 images, shown left-to-right in the homepage banner. Each image can have its own title,
                     description and coupon — leave a field blank to use the default title/description instead. Leave
