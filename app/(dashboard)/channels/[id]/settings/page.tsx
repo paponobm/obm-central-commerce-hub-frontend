@@ -19,6 +19,7 @@ import type {
   ChannelComboBanner,
   ChannelComboTier,
   ChannelHeroSlide,
+  ChannelProductSection,
   ChannelQuizProblem,
   ChannelQuizSub,
   ChannelSocialLink,
@@ -172,6 +173,8 @@ const MAX_COMBO_TIERS = 10;
 const MAX_COMBO_BANNERS = 2;
 const MAX_QUIZ_PROBLEMS = 20;
 const MAX_QUIZ_SUBS = 12;
+// Must match the backend's ChannelThemeConfigDto.productSections ArrayMaxSize.
+const MAX_PRODUCT_SECTIONS = 20;
 
 // Cycled across every leaf category in the Problem tab's tree (a
 // sub-category with no sub-sub-categories of its own, or any
@@ -221,6 +224,7 @@ const TABS = [
   { key: "badges", label: "Badge & Category" },
   { key: "combo", label: "Home Page Combo" },
   { key: "flashSale", label: "Flash Sale" },
+  { key: "productSections", label: "Product Sections" },
   { key: "checkoutUpsell", label: "Checkout Management" },
   { key: "problem", label: "Problem" },
   { key: "reviews", label: "Review" },
@@ -588,6 +592,13 @@ export default function ChannelSettingsPage() {
   const [flashSaleProductIds, setFlashSaleProductIds] = useState<string[]>([]);
   const [allProducts, setAllProducts] = useState<Product[] | null>(null);
   const [productToAdd, setProductToAdd] = useState("");
+  // Product Sections — any number of extra admin-named homepage product
+  // rows (e.g. "আচার", "চকলেট"), each with its own curated product list.
+  // Same storefront preview cap (6) as Flash Sale, but repeatable. Keyed by
+  // index the same way quizSubSearch/healthTipSearch are, since several
+  // sections' own search boxes can exist on screen at once.
+  const [productSections, setProductSections] = useState<ChannelProductSection[]>([]);
+  const [productSectionSearch, setProductSectionSearch] = useState<Record<number, string>>({});
   // Checkout Management — the order-confirmation page's "একই পার্সেলে যোগ
   // করুন" upsell strip: selected products (order = display order) + a
   // relative countdown length (minutes, not a shared deadline like Flash
@@ -704,6 +715,7 @@ export default function ChannelSettingsPage() {
     setFlashSaleEnabled(flashSale?.enabled ?? false);
     setFlashSaleEndsAt(isoToLocalInput(flashSale?.endsAt));
     setFlashSaleProductIds(flashSale?.productIds ?? []);
+    setProductSections(channel.themeConfig?.productSections ?? []);
     const checkoutUpsell = channel.themeConfig?.checkoutUpsell;
     setCheckoutUpsellEnabled(checkoutUpsell?.enabled ?? false);
     setCheckoutUpsellDuration(
@@ -831,6 +843,43 @@ export default function ChannelSettingsPage() {
 
   function removeFlashProduct(productId: string) {
     setFlashSaleProductIds((prev) => prev.filter((pid) => pid !== productId));
+  }
+
+  // Product Sections — any number of extra named homepage product rows.
+  // Same add/remove/update trio shape as quizProblems, but one flat list
+  // (no sub-category nesting) since each section is just a title + products.
+  function addProductSection() {
+    if (productSections.length >= MAX_PRODUCT_SECTIONS) return;
+    setProductSections((prev) => [...prev, { title: "", productIds: [] }]);
+  }
+
+  function removeProductSection(index: number) {
+    setProductSections((prev) => prev.filter((_, i) => i !== index));
+    setProductSectionSearch((prev) => {
+      const next = { ...prev };
+      delete next[index];
+      return next;
+    });
+  }
+
+  function updateProductSectionTitle(index: number, title: string) {
+    setProductSections((prev) => prev.map((s, i) => (i === index ? { ...s, title } : s)));
+  }
+
+  function addProductSectionProduct(index: number, productId: string) {
+    setProductSections((prev) =>
+      prev.map((s, i) =>
+        i === index && !s.productIds.includes(productId)
+          ? { ...s, productIds: [...s.productIds, productId] }
+          : s,
+      ),
+    );
+  }
+
+  function removeProductSectionProduct(index: number, productId: string) {
+    setProductSections((prev) =>
+      prev.map((s, i) => (i === index ? { ...s, productIds: s.productIds.filter((pid) => pid !== productId) } : s)),
+    );
   }
 
   // Checkout Management — same ordered-pick pattern as Flash Sale above,
@@ -1479,6 +1528,11 @@ export default function ChannelSettingsPage() {
         endsAt: localInputToIso(flashSaleEndsAt),
         productIds: flashSaleProductIds,
       };
+      // Blank sections (never given a title) are dropped, same as blank
+      // combos/reviews elsewhere on this page.
+      themeConfig.productSections = productSections
+        .filter((s) => s.title.trim())
+        .map((s) => ({ title: s.title.trim(), productIds: s.productIds }));
       themeConfig.checkoutUpsell = {
         enabled: checkoutUpsellEnabled,
         durationMinutes: checkoutUpsellDuration ? Number(checkoutUpsellDuration) : undefined,
@@ -2435,6 +2489,80 @@ export default function ChannelSettingsPage() {
                     </p>
                   )}
                 </div>
+              </div>
+            )}
+
+            {tab === "productSections" && (
+              <div className="space-y-4">
+                <p className="text-xs text-foreground/50">
+                  Extra named product rows on the homepage, right after the Flash Deal section — e.g. &ldquo;আচার&rdquo;,
+                  &ldquo;চকলেট&rdquo;, &ldquo;কম্বো প্যাকেজ&rdquo;. Add as many as you like (up to {MAX_PRODUCT_SECTIONS}); each
+                  shows the first 6 products you pick, with a &ldquo;সব দেখুন&rdquo; link to the rest.
+                </p>
+
+                {productSections.length === 0 && (
+                  <p className="text-xs text-foreground/50">No sections yet.</p>
+                )}
+
+                {productSections.map((section, si) => {
+                  const sectionProductIds = section.productIds;
+                  const orderedSectionProducts = sectionProductIds
+                    .map((pid) => channelProducts.find((p) => p.id === pid))
+                    .filter((p): p is Product => !!p);
+                  return (
+                    <div key={si} className="rounded-lg border border-black/10 p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <div className="flex-1">
+                          <Label>Section title</Label>
+                          <Input
+                            value={section.title}
+                            onChange={(e) => updateProductSectionTitle(si, e.target.value)}
+                            placeholder="যেমন: আচার"
+                            maxLength={60}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeProductSection(si)}
+                          className="shrink-0 rounded border border-black/10 px-2 py-1 text-xs text-status-cancelled"
+                        >
+                          Remove section
+                        </button>
+                      </div>
+                      {orderedSectionProducts.length > 6 && (
+                        <p className="mb-1.5 text-xs text-foreground/40">
+                          Only the first 6 show on the homepage card grid — the rest are still reachable from this
+                          section&rsquo;s &ldquo;সব দেখুন&rdquo; page.
+                        </p>
+                      )}
+                      <QuizProductPicker
+                        label="Products"
+                        assignedIds={sectionProductIds}
+                        channelProducts={channelProducts}
+                        search={productSectionSearch[si] ?? ""}
+                        onSearchChange={(value) => setProductSectionSearch((prev) => ({ ...prev, [si]: value }))}
+                        onAdd={(productId) => addProductSectionProduct(si, productId)}
+                        onRemove={(productId) => removeProductSectionProduct(si, productId)}
+                      />
+                    </div>
+                  );
+                })}
+
+                {productSections.length < MAX_PRODUCT_SECTIONS && (
+                  <button
+                    type="button"
+                    onClick={addProductSection}
+                    className="inline-flex items-center rounded-lg border border-black/10 bg-white px-4 py-2 text-sm font-medium hover:bg-black/5"
+                  >
+                    + Add a product section
+                  </button>
+                )}
+                {allProducts && channelProducts.length === 0 && (
+                  <p className="text-xs text-foreground/50">
+                    No products are published to this storefront yet — publish one from a product&rsquo;s Details page
+                    first.
+                  </p>
+                )}
               </div>
             )}
 

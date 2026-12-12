@@ -129,6 +129,15 @@ export interface ChannelFlashSale {
   productIds: string[];
 }
 
+// One repeatable, admin-named homepage product row (e.g. "আচার", "চকলেট") —
+// Settings → Product Sections. Same shape/preview-cap (6) as ChannelFlashSale
+// but there can be any number of these, and no countdown.
+export interface ChannelProductSection {
+  title: string;
+  // Order here IS display order.
+  productIds: string[];
+}
+
 // The order-confirmation page's "একই পার্সেলে যোগ করুন" upsell strip —
 // Settings → Checkout Management.
 export interface ChannelCheckoutUpsell {
@@ -270,6 +279,7 @@ export interface ChannelThemeConfig {
   categorySlugs?: string[];
   comboBanners?: ChannelComboBanner[];
   flashSale?: ChannelFlashSale;
+  productSections?: ChannelProductSection[];
   checkoutUpsell?: ChannelCheckoutUpsell;
   cartSuggestions?: ChannelCartSuggestions;
   quizProblems?: ChannelQuizProblem[];
