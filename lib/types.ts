@@ -25,7 +25,8 @@ export type OrderSource =
   | "INSTAGRAM"
   | "TIKTOK"
   | "EXCHANGE"
-  | "MESSENGER";
+  | "MESSENGER"
+  | "TALKFUZE";
 export type CustomerResponseStatus =
   | "NO_RESPONSE"
   | "ON_HOLD"
@@ -51,7 +52,7 @@ export type ShipmentStatus =
   | "DELIVERED"
   | "FAILED"
   | "RETURNED";
-export type PaymentMethod = "COD" | "BKASH" | "NAGAD" | "BANK_TRANSFER" | "CARD" | "OTHER";
+export type PaymentMethod = "COD" | "BKASH" | "NAGAD" | "BANK_TRANSFER" | "CARD" | "CASH" | "OTHER";
 
 export interface ChannelHeroCoupon {
   enabled: boolean;
@@ -513,6 +514,12 @@ interface OrderBase {
   orderNumber: string;
   channelId: string | null;
   source: OrderSource;
+  // Only meaningful when source is TALKFUZE — which platform (FACEBOOK,
+  // INSTAGRAM, OTHER) Talkfuze's own API says the order came in on.
+  talkfuzePlatform: OrderSource | null;
+  // An in-person cash sale created via New Order's "Cash Sell" toggle —
+  // CS-### order number, created straight into DELIVERED/PAID.
+  isCashSell: boolean;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   shipmentStatus: ShipmentStatus;

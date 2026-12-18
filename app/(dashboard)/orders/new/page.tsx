@@ -120,6 +120,12 @@ const SOURCE_ICONS: Record<OrderSource, (props: { className?: string }) => JSX.E
       <path d="m8 12 3-3.5 2.6 2 3-2.5-3 3.5-2.6-2-3 2.5Z" />
     </svg>
   ),
+  TALKFUZE: ({ className }) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M4 5.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-4 3.5v-3.5H6a2 2 0 0 1-2-2v-9Z" />
+      <path d="M8.5 9h7M8.5 12.5h4.5" />
+    </svg>
+  ),
 };
 
 interface LineItem {
@@ -183,6 +189,12 @@ export default function NewOrderPage() {
   const [showPreorderDetails, setShowPreorderDetails] = useState(false);
   const [preorderReason, setPreorderReason] = useState(PREORDER_REASONS[0]);
   const [preorderNotifyAt, setPreorderNotifyAt] = useState("");
+
+  // Cash Sell — an in-person cash sale: backend ignores Payment Method/
+  // Advance Payment above and creates the order straight into Delivered,
+  // fully paid in cash, with its own CS-### number. Mutually exclusive with
+  // Preorder (can't both book ahead of stock and be already delivered).
+  const [isCashSell, setIsCashSell] = useState(false);
 
   // Follows the global Store Selector — creating an order while a specific
   // store is active shouldn't default to "no channel".
@@ -364,6 +376,7 @@ export default function NewOrderPage() {
         isPreorder,
         preorderReason: isPreorder ? preorderReason || undefined : undefined,
         preorderNotifyAt: isPreorder && preorderNotifyAt ? new Date(preorderNotifyAt).toISOString() : undefined,
+        isCashSell,
       });
       setCreatedOrderNumber(order.orderNumber);
       setCustomerName("");
@@ -379,6 +392,7 @@ export default function NewOrderPage() {
       setShowPreorderDetails(false);
       setPreorderReason(PREORDER_REASONS[0]);
       setPreorderNotifyAt("");
+      setIsCashSell(false);
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
     } finally {
@@ -554,6 +568,7 @@ export default function NewOrderPage() {
                         // and collapses it again when switched off, so
                         // turning it back on later starts fresh.
                         setShowPreorderDetails(next);
+                        if (next) setIsCashSell(false);
                         return next;
                       })
                     }
@@ -586,6 +601,27 @@ export default function NewOrderPage() {
                       />
                     </div>
                   </div>
+                )}
+                <div className="flex items-center justify-between gap-3 border-t border-black/5 pt-3">
+                  <span className="text-base font-medium text-foreground">Cash Sell</span>
+                  <Switch
+                    checked={isCashSell}
+                    onChange={() =>
+                      setIsCashSell((v) => {
+                        const next = !v;
+                        if (next) {
+                          setIsPreorder(false);
+                          setShowPreorderDetails(false);
+                        }
+                        return next;
+                      })
+                    }
+                  />
+                </div>
+                {isCashSell && (
+                  <p className="text-sm text-foreground/60">
+                    Order is created as Delivered, paid in full in cash, with its own CS-### number.
+                  </p>
                 )}
               </div>
             </div>

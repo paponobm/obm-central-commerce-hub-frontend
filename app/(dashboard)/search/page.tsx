@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { api, ApiError } from "@/lib/api-client";
 import { useChannelScope } from "@/lib/channel-scope-context";
 import type { Customer, OrderListItem, OrderSource } from "@/lib/types";
-import { formatAmount, formatRelativeTime } from "@/lib/format";
+import { formatAmount, formatOrderSource, formatRelativeTime } from "@/lib/format";
 import { telHref } from "@/lib/phone";
 import { isCompleteWebOrder } from "@/lib/web-orders";
 import { PageHeader } from "@/components/layout/page-header";
@@ -63,6 +63,7 @@ const SOURCE_STYLE: Record<OrderSource, string> = {
   TIKTOK: "bg-rose-100 text-rose-700",
   EXCHANGE: "bg-orange-100 text-orange-700",
   MESSENGER: "bg-sky-100 text-sky-700",
+  TALKFUZE: "bg-cyan-100 text-cyan-700",
 };
 
 // Order list date format: 04/10/2026,\n12:48 pm
@@ -112,6 +113,8 @@ function leadToRow(lead: LeadResult, channels: { id: string; name: string }[] | 
     channelId: lead.channelId,
     channel: channels?.find((c) => c.id === lead.channelId) ? { id: lead.channelId, name: channels.find((c) => c.id === lead.channelId)!.name, slug: "" } : null,
     source: "WEBSITE",
+    talkfuzePlatform: null,
+    isCashSell: false,
     status: "PENDING",
     paymentStatus: "UNPAID",
     shipmentStatus: "NOT_SHIPPED",
@@ -308,7 +311,7 @@ function OrdersTable({ orders }: { orders: OrderListItem[] }) {
                 <td className="whitespace-nowrap px-4 py-4 text-foreground/60">{o.createdBy?.name ?? "—"}</td>
                 <td className="px-4 py-4">
                   <span className={`inline-block rounded-full px-2.5 py-1 text-sm font-medium ${SOURCE_STYLE[o.source]}`}>
-                    {o.source.charAt(0) + o.source.slice(1).toLowerCase()}
+                    {formatOrderSource(o)}
                   </span>
                 </td>
                 <td className="px-4 py-4 text-right">

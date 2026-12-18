@@ -77,6 +77,11 @@ export function Topbar({ onOpenMobileMenu }: { onOpenMobileMenu: () => void }) {
       )}
       {activeChannel && hasPermission("orders.view") && (
         <span className="hidden lg:inline-flex">
+          <NavAction icon="💬" label="Talkfuze" onClick={() => router.push("/talkfuze-orders")} />
+        </span>
+      )}
+      {activeChannel && hasPermission("orders.view") && (
+        <span className="hidden lg:inline-flex">
           <NavAction icon="📋" label="Orders" onClick={() => router.push("/orders")} />
         </span>
       )}

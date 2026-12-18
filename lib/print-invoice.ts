@@ -55,8 +55,9 @@ function invoiceHtml(order: OrderListItem, storeName: string): string {
   const mergedItems = mergeOrderItemsByProduct(order.items);
   const rows = mergedItems
     .map(
-      (item) => `
+      (item, i) => `
         <tr>
+          <td>${i + 1}</td>
           <td>${esc(item.productName)}</td>
           <td class="r">${esc(item.quantity)}</td>
           <td class="r">${esc(formatAmount(item.unitPrice))}</td>
@@ -99,13 +100,21 @@ function invoiceHtml(order: OrderListItem, storeName: string): string {
         </div>
       </div>
       <table>
-        <thead><tr><th>Products</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th></tr></thead>
+        <thead><tr><th>SL</th><th>Products</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Amount</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       <div class="foot">
         <div class="contact">
           <b>Contact Us</b>
           <div>${esc(storeName)}</div>
+          ${(() => {
+            // Same fallback the Orders list column itself uses — a manually
+            // created order credits whoever made it; a website order has no
+            // createdBy (nobody manually created it) so this falls back to
+            // whichever staff member last handled it instead.
+            const takenBy = order.createdBy?.name ?? order.webHandledBy?.name;
+            return takenBy ? `<div>Order taken by: ${esc(takenBy)}</div>` : "";
+          })()}
         </div>
         <div class="totals">
           <div><span>Sub Total</span><span>${esc(formatAmount(order.subtotal))}</span></div>

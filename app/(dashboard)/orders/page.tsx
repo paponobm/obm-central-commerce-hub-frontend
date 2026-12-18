@@ -16,7 +16,7 @@ import type {
   Integration,
   InventorySummary,
 } from "@/lib/types";
-import { formatAmount, formatDateTime, formatRelativeTime } from "@/lib/format";
+import { formatAmount, formatDateTime, formatOrderSource, formatRelativeTime } from "@/lib/format";
 import { mergeOrderItemsByProduct } from "@/lib/order-items";
 import { printInvoices, type InvoiceMode, type PaperSize } from "@/lib/print-invoice";
 import { printStickers } from "@/lib/print-sticker";
@@ -268,6 +268,7 @@ const SOURCE_STYLE: Record<OrderSource, string> = {
   TIKTOK: "bg-rose-100 text-rose-700",
   EXCHANGE: "bg-orange-100 text-orange-700",
   MESSENGER: "bg-sky-100 text-sky-700",
+  TALKFUZE: "bg-cyan-100 text-cyan-700",
 };
 
 const SOURCES: OrderSource[] = [
@@ -283,6 +284,7 @@ const SOURCES: OrderSource[] = [
   "TIKTOK",
   "EXCHANGE",
   "MESSENGER",
+  "TALKFUZE",
 ];
 const PAYMENT_STATUSES: PaymentStatus[] = ["UNPAID", "PARTIAL", "PAID", "REFUNDED"];
 
@@ -2059,7 +2061,7 @@ export default function OrdersPage() {
                       </td>
                       <td className="px-4 py-4">
                         <span className={`inline-block rounded-full px-2.5 py-1 text-sm font-medium ${SOURCE_STYLE[o.source]}`}>
-                          {o.source.charAt(0) + o.source.slice(1).toLowerCase()}
+                          {formatOrderSource(o)}
                         </span>
                       </td>
                       {renderActionsCell(o, o.id)}
@@ -2260,7 +2262,7 @@ export default function OrdersPage() {
                         </div>
                         <div>
                           <span className="text-foreground/50">Ref: </span>
-                          <span className="text-foreground">{detailsData.source}</span>
+                          <span className="text-foreground">{formatOrderSource(detailsData)}</span>
                         </div>
                       </div>
                     </div>

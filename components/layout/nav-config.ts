@@ -36,6 +36,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     children: [
       { label: "New Order", href: "/orders/new" },
       { label: "Web Orders", href: "/web-orders" },
+      { label: "Talkfuze", href: "/talkfuze-orders" },
       { label: "All Orders", href: "/orders" },
       { label: "Scan To Update", href: "/orders/scan" },
       { label: "Scan History", href: "/orders/scan-history" },
@@ -158,7 +159,7 @@ export function isBlockedInStore(pathname: string): boolean {
 // Dashboard instead of leaving an orphaned page open. Orders and New Order
 // are deliberately NOT here — both already have their own "All Stores" /
 // "no channel" modes.
-export const STORE_ONLY_PREFIXES = ["/web-orders", "/integrations"];
+export const STORE_ONLY_PREFIXES = ["/web-orders", "/talkfuze-orders", "/integrations"];
 
 export function isBlockedWithoutStore(pathname: string): boolean {
   return STORE_ONLY_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));

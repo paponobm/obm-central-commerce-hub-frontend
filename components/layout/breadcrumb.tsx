@@ -126,6 +126,17 @@ export function Breadcrumb() {
         {activeChannel && hasPermission("orders.view") && (
           <button
             type="button"
+            onClick={() => router.push("/talkfuze-orders")}
+            aria-label="Talkfuze"
+            title="Talkfuze"
+            className={ICON_BUTTON_CLASSES}
+          >
+            💬
+          </button>
+        )}
+        {activeChannel && hasPermission("orders.view") && (
+          <button
+            type="button"
             onClick={() => router.push("/orders")}
             aria-label="Orders"
             title="Orders"

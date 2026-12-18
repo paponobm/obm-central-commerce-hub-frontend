@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { usePathname, useParams, useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api-client";
 import type { CustomerResponseStatus, PaymentMethod, Product, OrderDetail, OrderItem, OrderListItem, OrderLockHolder } from "@/lib/types";
 import { formatAmount, formatDateTime } from "@/lib/format";
@@ -47,6 +47,8 @@ function leadAsOrder(lead: LeadRecord): OrderDetail {
     channelId: lead.channelId,
     channel: null,
     source: "WEBSITE",
+    talkfuzePlatform: null,
+    isCashSell: false,
     status: "PENDING",
     paymentStatus: "UNPAID",
     shipmentStatus: "NOT_SHIPPED",
@@ -281,6 +283,13 @@ function mergeOrderItemsIntoLineItems(items: OrderItem[]): LineItem[] {
 // approved so it moves to the Pending list.
 export default function WebOrderDetailsPage() {
   const router = useRouter();
+  const pathname = usePathname();
+  // This same component is reused at /talkfuze-orders/[id] (Talkfuze never
+  // has checkout leads, so `isLead` just never triggers there) — read off
+  // the URL, not the loaded order, so every redirect below (including ones
+  // that fire before the order finishes loading) goes back to the right list.
+  const basePath = pathname.startsWith("/talkfuze-orders") ? "/talkfuze-orders" : "/web-orders";
+  const pageLabel = basePath === "/talkfuze-orders" ? "Talkfuze Order" : "Web Order";
   const params = useParams<{ id: string }>();
   const orderId = params.id;
   // Incomplete checkouts are opened with a "lead-" id from the Web Orders list.
@@ -330,7 +339,7 @@ export default function WebOrderDetailsPage() {
     const interval = setInterval(() => {
       heartbeatOrderLock(orderId)
         .then((res) => {
-          if (!res.ok) router.push("/web-orders");
+          if (!res.ok) router.push(basePath);
         })
         .catch(() => {});
     }, HEARTBEAT_INTERVAL_MS);
@@ -465,7 +474,7 @@ export default function WebOrderDetailsPage() {
       } else {
         await api.patch(`/admin/orders/${orderId}/status`, { status: "CANCELLED", note });
       }
-      router.push("/web-orders");
+      router.push(basePath);
     } catch (err) {
       setResponseError(err instanceof ApiError ? err.message : "Failed to cancel order");
     } finally {
@@ -508,7 +517,7 @@ export default function WebOrderDetailsPage() {
           // not just a response change on an order with nothing held for it.
           await api.patch(`/admin/orders/${orderId}/status`, {
             status: "PENDING",
-            note: "Reactivated from Web Orders",
+            note: `Reactivated from ${pageLabel}s`,
           });
         }
         // Any product not already on the order (e.g. Dr Rhazes Foot Cream
@@ -544,7 +553,7 @@ export default function WebOrderDetailsPage() {
         : `/admin/orders/${orderId}/customer-response`;
       await api.patch(path, { customerResponse: nextResponse });
       // Back to the list; it reopens on the tab this order was opened from.
-      router.push("/web-orders");
+      router.push(basePath);
     } catch (err) {
       setResponseError(err instanceof ApiError ? err.message : "Failed to update");
     } finally {
@@ -841,7 +850,7 @@ export default function WebOrderDetailsPage() {
         });
         createdId = created.id;
         await api.post(`/admin/orders/${created.id}/web-approve`);
-        router.push("/web-orders");
+        router.push(basePath);
       } catch (err) {
         setFormError(
           createdId
@@ -863,7 +872,7 @@ export default function WebOrderDetailsPage() {
         // other order here.
         await api.patch(`/admin/orders/${orderId}/status`, {
           status: "PENDING",
-          note: "Reactivated from Web Orders",
+          note: `Reactivated from ${pageLabel}s`,
         });
       }
       await api.patch(`/admin/orders/${orderId}`, {
@@ -904,7 +913,7 @@ export default function WebOrderDetailsPage() {
           transactionId: transactionId || undefined,
         });
       }
-      router.push("/web-orders");
+      router.push(basePath);
     } catch (err) {
       setFormError(
         err instanceof ApiError
@@ -1008,15 +1017,15 @@ export default function WebOrderDetailsPage() {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => router.push("/web-orders")}
+            onClick={() => router.push(basePath)}
             className="flex h-9 w-9 items-center justify-center rounded-full border border-black/10 text-foreground/70 hover:bg-black/5"
-            aria-label="Back to web orders"
-            title="Back to web orders"
+            aria-label={`Back to ${pageLabel.toLowerCase()}s`}
+            title={`Back to ${pageLabel.toLowerCase()}s`}
           >
             ←
           </button>
           <div>
-            <h1 className="text-xl font-bold text-foreground">Web Order Details</h1>
+            <h1 className="text-xl font-bold text-foreground">{pageLabel} Details</h1>
             <p className="text-sm text-foreground/60">
               {isLead
                 ? "Complete the details and approve to create this order."

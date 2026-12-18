@@ -13,6 +13,20 @@ export function formatDate(value: string): string {
   });
 }
 
+function titleCase(value: string): string {
+  return value.charAt(0) + value.slice(1).toLowerCase();
+}
+
+// "Talkfuze" normally, or "Talkfuze (Facebook)" when the order also carries
+// which platform Talkfuze's API says it came in on.
+export function formatOrderSource(order: { source: string; talkfuzePlatform?: string | null }): string {
+  const label = titleCase(order.source);
+  if (order.source === "TALKFUZE" && order.talkfuzePlatform) {
+    return `${label} (${titleCase(order.talkfuzePlatform)})`;
+  }
+  return label;
+}
+
 export function formatDateTime(value: string): string {
   return new Date(value).toLocaleString("en-US", {
     month: "short",
