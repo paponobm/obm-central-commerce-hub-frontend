@@ -196,6 +196,28 @@ export default function NewOrderPage() {
   // Preorder (can't both book ahead of stock and be already delivered).
   const [isCashSell, setIsCashSell] = useState(false);
 
+  // Employee Sell — a sale rung up for a staff member, settled via payroll
+  // deduction instead of cash: same Delivered/ES-### treatment as Cash
+  // Sell, but tied to a specific employee (the dropdown below, sourced from
+  // every store's users — not just the active one). Mutually exclusive
+  // with both Preorder and Cash Sell.
+  const [isEmployeeSell, setIsEmployeeSell] = useState(false);
+  const [employeeUserId, setEmployeeUserId] = useState("");
+  const [employeeOptions, setEmployeeOptions] = useState<{ id: string; name: string }[]>([]);
+  const [employeeOptionsLoading, setEmployeeOptionsLoading] = useState(false);
+
+  // Fetched once, the first time Employee Sell is switched on.
+  useEffect(() => {
+    if (!isEmployeeSell || employeeOptions.length > 0) return;
+    setEmployeeOptionsLoading(true);
+    api
+      .get<{ id: string; name: string }[]>("/admin/users/pickable")
+      .then(setEmployeeOptions)
+      .catch(() => setFormError("Failed to load employee list."))
+      .finally(() => setEmployeeOptionsLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEmployeeSell]);
+
   // Follows the global Store Selector — creating an order while a specific
   // store is active shouldn't default to "no channel".
   useEffect(() => {
@@ -349,6 +371,14 @@ export default function NewOrderPage() {
       setFormError("Address is required.");
       return;
     }
+    if (isEmployeeSell && !employeeUserId) {
+      setFormError("Select an employee for Employee Sell.");
+      return;
+    }
+    if (isEmployeeSell && !deliveryMethod) {
+      setFormError("Delivery Method is required for Employee Sell.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -377,6 +407,8 @@ export default function NewOrderPage() {
         preorderReason: isPreorder ? preorderReason || undefined : undefined,
         preorderNotifyAt: isPreorder && preorderNotifyAt ? new Date(preorderNotifyAt).toISOString() : undefined,
         isCashSell,
+        isEmployeeSell,
+        employeeUserId: isEmployeeSell ? employeeUserId : undefined,
       });
       setCreatedOrderNumber(order.orderNumber);
       setCustomerName("");
@@ -393,6 +425,9 @@ export default function NewOrderPage() {
       setPreorderReason(PREORDER_REASONS[0]);
       setPreorderNotifyAt("");
       setIsCashSell(false);
+      setIsEmployeeSell(false);
+      setEmployeeUserId("");
+      setDeliveryMethod(DELIVERY_METHODS[0]);
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
     } finally {
@@ -450,12 +485,22 @@ export default function NewOrderPage() {
               />
             </div>
             <div>
-              <Label className="!text-base !font-bold">Delivery Method</Label>
+              <Label className="!text-base !font-bold">
+                Delivery Method
+                {/* Mandatory and unselected by default only once an Employee
+                    Sell actually has an employee picked — everyone else
+                    keeps the normal, always-pre-selected Steadfast default. */}
+                {isEmployeeSell && employeeUserId && <span className="text-status-cancelled"> *</span>}
+              </Label>
               <Select
+                required={isEmployeeSell && !!employeeUserId}
                 className="w-full !text-base"
                 value={deliveryMethod}
                 onChange={(e) => setDeliveryMethod(e.target.value)}
               >
+                {isEmployeeSell && employeeUserId && (
+                  <option value="">Select Delivery Method</option>
+                )}
                 {DELIVERY_METHODS.map((m) => (
                   <option key={m} value={m}>
                     {m}
@@ -568,7 +613,11 @@ export default function NewOrderPage() {
                         // and collapses it again when switched off, so
                         // turning it back on later starts fresh.
                         setShowPreorderDetails(next);
-                        if (next) setIsCashSell(false);
+                        if (next) {
+                          setIsCashSell(false);
+                          setIsEmployeeSell(false);
+                          setEmployeeUserId("");
+                        }
                         return next;
                       })
                     }
@@ -602,30 +651,92 @@ export default function NewOrderPage() {
                     </div>
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-3 border-t border-black/5 pt-3">
-                  <span className="text-base font-medium text-foreground">Cash Sell</span>
-                  <Switch
-                    checked={isCashSell}
-                    onChange={() =>
-                      setIsCashSell((v) => {
-                        const next = !v;
-                        if (next) {
-                          setIsPreorder(false);
-                          setShowPreorderDetails(false);
-                        }
-                        return next;
-                      })
-                    }
-                  />
-                </div>
-                {isCashSell && (
-                  <p className="text-sm text-foreground/60">
-                    Order is created as Delivered, paid in full in cash, with its own CS-### number.
-                  </p>
-                )}
               </div>
             </div>
           </div>
+
+          {/* Cash Sell / Employee Sell — deliberately their own section,
+              under Extra Options, not nested inside it. */}
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-x-6 gap-y-2 border-t border-black/10 pt-4">
+            <div className="flex items-center gap-2">
+              <span className="text-base font-medium text-status-delivered">Cash Sell</span>
+              <Switch
+                checked={isCashSell}
+                onChange={() =>
+                  setIsCashSell((v) => {
+                    const next = !v;
+                    if (next) {
+                      setIsPreorder(false);
+                      setShowPreorderDetails(false);
+                      setIsEmployeeSell(false);
+                      setEmployeeUserId("");
+                    }
+                    return next;
+                  })
+                }
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-base font-medium text-primary">Employee Sell</span>
+              <Switch
+                checked={isEmployeeSell}
+                onChange={() =>
+                  setIsEmployeeSell((v) => {
+                    const next = !v;
+                    if (next) {
+                      setIsPreorder(false);
+                      setShowPreorderDetails(false);
+                      setIsCashSell(false);
+                    } else {
+                      setEmployeeUserId("");
+                      setDeliveryMethod((d) => d || DELIVERY_METHODS[0]);
+                    }
+                    return next;
+                  })
+                }
+              />
+            </div>
+          </div>
+          {isCashSell && (
+            <p className="mt-4 text-sm text-foreground/60">
+              Order is created as Delivered, paid in full in cash, with its own CS-### number.
+            </p>
+          )}
+          {isEmployeeSell && (
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <div>
+                <Label className="!text-base !font-bold">
+                  Employee <span className="text-status-cancelled">*</span>
+                </Label>
+                <Select
+                  required
+                  className="w-full !text-base"
+                  value={employeeUserId}
+                  disabled={employeeOptionsLoading}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setEmployeeUserId(next);
+                    // Forces an explicit Delivery Method choice once an
+                    // employee is actually picked (see the field above)
+                    // instead of silently keeping Steadfast.
+                    setDeliveryMethod(next ? "" : DELIVERY_METHODS[0]);
+                  }}
+                >
+                  <option value="">
+                    {employeeOptionsLoading ? "Loading..." : "Select Employee"}
+                  </option>
+                  {employeeOptions.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.name}
+                    </option>
+                  ))}
+                </Select>
+                <p className="mt-1 text-sm text-foreground/60">
+                  Order is created as Delivered, settled via payroll deduction, with its own ES-### number.
+                </p>
+              </div>
+            </div>
+          )}
         </Card>
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">

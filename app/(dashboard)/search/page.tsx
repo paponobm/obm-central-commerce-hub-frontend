@@ -115,6 +115,7 @@ function leadToRow(lead: LeadResult, channels: { id: string; name: string }[] | 
     source: "WEBSITE",
     talkfuzePlatform: null,
     isCashSell: false,
+    isEmployeeSell: false,
     status: "PENDING",
     paymentStatus: "UNPAID",
     shipmentStatus: "NOT_SHIPPED",

@@ -108,6 +108,7 @@ function leadToRow(lead: CheckoutLead): WebRow {
     source: "WEBSITE",
     talkfuzePlatform: null,
     isCashSell: false,
+    isEmployeeSell: false,
     status: "PENDING",
     paymentStatus: "UNPAID",
     shipmentStatus: "NOT_SHIPPED",

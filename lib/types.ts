@@ -52,7 +52,7 @@ export type ShipmentStatus =
   | "DELIVERED"
   | "FAILED"
   | "RETURNED";
-export type PaymentMethod = "COD" | "BKASH" | "NAGAD" | "BANK_TRANSFER" | "CARD" | "CASH" | "OTHER";
+export type PaymentMethod = "COD" | "BKASH" | "NAGAD" | "BANK_TRANSFER" | "CARD" | "CASH" | "PAYROLL" | "OTHER";
 
 export interface ChannelHeroCoupon {
   enabled: boolean;
@@ -520,6 +520,10 @@ interface OrderBase {
   // An in-person cash sale created via New Order's "Cash Sell" toggle —
   // CS-### order number, created straight into DELIVERED/PAID.
   isCashSell: boolean;
+  // An in-person sale rung up for a staff member via New Order's "Employee
+  // Sell" toggle — ES-### order number, created straight into DELIVERED,
+  // paid via PaymentMethod.PAYROLL.
+  isEmployeeSell: boolean;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   shipmentStatus: ShipmentStatus;

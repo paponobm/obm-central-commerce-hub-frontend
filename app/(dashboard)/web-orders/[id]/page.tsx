@@ -49,6 +49,7 @@ function leadAsOrder(lead: LeadRecord): OrderDetail {
     source: "WEBSITE",
     talkfuzePlatform: null,
     isCashSell: false,
+    isEmployeeSell: false,
     status: "PENDING",
     paymentStatus: "UNPAID",
     shipmentStatus: "NOT_SHIPPED",
